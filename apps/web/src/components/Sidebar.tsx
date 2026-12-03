@@ -77,6 +77,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
+import { resolveLineageViewRef, useLineageViewStore } from "../lineageViewStore";
 
 import { ArrowUpLeftIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
@@ -1251,6 +1252,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the open thread under its sidebar row in persisted storage, so returning to the row reopens it
+  useEffect(() => {
+    if (routeThreadKey === null || routeRowThreadKey === null) return;
+    useLineageViewStore.getState().rememberView(routeRowThreadKey, routeThreadKey);
+  }, [routeThreadKey, routeRowThreadKey]);
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1688,6 +1694,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
 
+  const openThreadRow = (threadRef: ScopedThreadRef) =>
+    navigateToThread(
+      resolveLineageViewRef(
+        threadRef,
+        routeRowThreadKey,
+        useLineageViewStore.getState().lastViewedByRowKey,
+        threads,
+      ),
+    );
+
   const handleFileDrop = async (target: ScopedThreadRef | DraftId, files: File[]) => {
     const location =
       typeof target === "string"
@@ -1847,7 +1863,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         if (!terminalOpen) composerRef?.current?.focusAtEnd();
       }
     }
-    navigateToThread(threadRef);
+    void openThreadRow(threadRef);
     if (routeThreadKey !== threadKey) return;
     const doc = event.currentTarget.ownerDocument;
     restoreFocusOnThreadReenter(threadRef, doc);
@@ -1870,6 +1886,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     doc.addEventListener("pointerdown", disarm, true);
   };
   const handleThreadClickStable = useStableCallback(handleThreadClick);
+  const openThreadRowStable = useStableCallback(openThreadRow);
 
   // Snapshot navigation before partition mutation; background parks use a null plan.
   const planForwardNavigation = (
@@ -1910,7 +1927,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           !effectiveSnoozed(thread, { now })
         );
       });
-      if (nextRef) navigateToThread(nextRef);
+      if (nextRef) void openThreadRow(nextRef);
       else if (shell) void handleNewThread(scopeProjectRef(shell.environmentId, shell.projectId));
       else void router.navigate({ to: "/" });
     };
@@ -3634,7 +3651,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.stopPropagation();
         if (targetDraftId !== undefined) navigateToDraft(targetDraftId);
         else if (targetThread)
-          navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
+          void openThreadRow(scopeThreadRef(targetThread.environmentId, targetThread.id));
         return true;
       };
       // Traversal runs before a focused editor can consume the key. Jumps wait for the
@@ -3668,7 +3685,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     draftIdByRowKey,
     keybindings,
     navigateToDraft,
-    navigateToThread,
+    openThreadRow,
     orderedRowKeys,
     routeRowKey,
     routeThreadRef,
@@ -4156,7 +4173,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           timestampFormat={timestampFormat}
                           onThreadClick={handleThreadClickStable}
-                          onThreadActivate={navigateToThread}
+                          onThreadActivate={openThreadRowStable}
                           onStartRename={startThreadRename}
                           onRenameTitleChange={setRenamingTitle}
                           onCommitRename={commitThreadRename}
