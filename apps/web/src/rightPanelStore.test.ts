@@ -669,7 +669,7 @@ describe("rightPanelStore", () => {
     });
   });
 
-  it("replaces the standalone explorer with peer file surfaces", () => {
+  it("keeps the standalone explorer beside the files it opens", () => {
     useRightPanelStore.getState().open(refA, "files");
     useRightPanelStore.getState().openFile(refA, "src/index.ts");
     useRightPanelStore.getState().openFile(refA, "src/index.ts");
@@ -679,6 +679,7 @@ describe("rightPanelStore", () => {
       isOpen: true,
       activeSurfaceId: "file:README.md",
       surfaces: [
+        { id: "files", kind: "files" },
         {
           id: "file:src/index.ts",
           kind: "file",
@@ -697,6 +698,18 @@ describe("rightPanelStore", () => {
     });
   });
 
+  it("returns to the explorer when the file opened from it closes", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "files");
+    store.openFile(refA, "src/index.ts");
+    store.closeSurface(refA, "file:src/index.ts");
+
+    const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(state.isOpen).toBe(true);
+    expect(state.activeSurfaceId).toBe("files");
+    expect(state.surfaces).toEqual([{ id: "files", kind: "files" }]);
+  });
+
   it("reuses a file preview while preserving files opened permanently", () => {
     const store = useRightPanelStore.getState();
     const state = () =>
@@ -704,13 +717,14 @@ describe("rightPanelStore", () => {
     store.open(refA, "files");
     store.openFile(refA, "src/index.ts", undefined, "preview");
     store.openFile(refA, "README.md", undefined, "preview");
-    expect(state().surfaces.map((surface) => surface.id)).toEqual(["file:README.md"]);
+    expect(state().surfaces.map((surface) => surface.id)).toEqual(["files", "file:README.md"]);
 
     store.openFile(refA, "README.md");
     store.openFile(refA, "src/app.ts", undefined, "preview");
     store.openFile(refA, "README.md", undefined, "preview");
     store.openFile(refA, "package.json", undefined, "preview");
     expect(state().surfaces.map((surface) => surface.id)).toEqual([
+      "files",
       "file:README.md",
       "file:package.json",
     ]);
@@ -721,6 +735,7 @@ describe("rightPanelStore", () => {
     ).not.toHaveProperty("tabMode");
     store.openFile(refA, "src/other.ts", undefined, "preview");
     expect(state().surfaces.map((surface) => surface.id)).toEqual([
+      "files",
       "file:README.md",
       "file:package.json",
       "file:src/other.ts",
