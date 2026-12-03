@@ -67,6 +67,7 @@ import {
   resolveListedAncestorThreadRef,
   type OlderSettledScope,
 } from "@t3tools/client-runtime/state/threads";
+import { resolveLineageViewRef, useLineageViewStore } from "../lineageViewStore";
 
 import {
   CheckIcon,
@@ -1141,6 +1142,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the open thread under its sidebar row in persisted storage, so returning to the row reopens it
+  useEffect(() => {
+    if (routeThreadKey === null || routeRowThreadKey === null) return;
+    useLineageViewStore.getState().rememberView(routeRowThreadKey, routeThreadKey);
+  }, [routeThreadKey, routeRowThreadKey]);
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
@@ -1504,6 +1510,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
 
+  const openThreadRow = (threadRef: ScopedThreadRef) =>
+    navigateToThread(
+      resolveLineageViewRef(
+        threadRef,
+        routeRowThreadKey,
+        useLineageViewStore.getState().lastViewedByRowKey,
+        threads,
+      ),
+    );
+
   const handleThreadFileDrop = async (threadRef: ScopedThreadRef, files: File[]) => {
     const dropId = queuePendingFileDrop({ threadRef, files });
     const landedBefore =
@@ -1635,7 +1651,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
       return;
     }
-    navigateToThread(threadRef);
+    void openThreadRow(threadRef);
   };
 
   // Snapshot navigation before partition mutation; background parks use a null plan.
@@ -1657,7 +1673,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) ?? null);
     const nextThread = nextCardKey ? threadByKeyRef.current.get(nextCardKey) : null;
     return nextThread
-      ? () => navigateToThread(scopeThreadRef(nextThread.environmentId, nextThread.id))
+      ? () => void openThreadRow(scopeThreadRef(nextThread.environmentId, nextThread.id))
       : shell
         ? () => void handleNewThread(scopeProjectRef(shell.environmentId, shell.projectId))
         : () => void router.navigate({ to: "/" });
@@ -3002,7 +3018,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.stopPropagation();
         if (targetDraftId !== undefined) navigateToDraft(targetDraftId);
         else if (targetThread)
-          navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
+          void openThreadRow(scopeThreadRef(targetThread.environmentId, targetThread.id));
         return true;
       };
       const traversalDirection = threadTraversalDirectionFromCommand(command);
@@ -3026,7 +3042,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     draftIdByRowKey,
     keybindings,
     navigateToDraft,
-    navigateToThread,
+    openThreadRow,
     orderedRowKeys,
     routeRowKey,
     routeThreadRef,
@@ -3589,7 +3605,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           timestampFormat={timestampFormat}
                           onThreadClick={handleThreadClick}
-                          onThreadActivate={navigateToThread}
+                          onThreadActivate={openThreadRow}
                           onStartRename={startThreadRename}
                           onRenameTitleChange={setRenamingTitle}
                           onCommitRename={commitThreadRename}
