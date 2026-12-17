@@ -2656,6 +2656,127 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     }),
   );
 
+  it.effect.each([
+    {
+      name: "starts a worktree child in another local project from its own checkout",
+      linked: false,
+    },
+    { name: "keeps a linked environment's tasks in its own project", linked: true },
+  ])("$name", ({ linked }) =>
+    Effect.gen(function* () {
+      const otherProjectId = ProjectId.make("project:repository");
+      const otherRoot = "/work/repository";
+      const commands: Array<unknown> = [];
+      const resolvedIn: Array<string> = [];
+      const task = makeSubagent({
+        id: taskId,
+        threadId: parentThreadId,
+        childThreadId,
+        model: "gpt-5.4",
+        status: "running",
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const result = yield* service
+          .delegateTask(scope, {
+            task: "Fix the failing test.",
+            isolation: "worktree",
+            mode: "async",
+            clientRequestId: `other-project-${linked}`,
+            target: { projectId: otherProjectId },
+          })
+          .pipe(Effect.result);
+        if (linked) {
+          assert.isTrue(Result.isFailure(result));
+          assert.equal(Result.isFailure(result) ? result.failure.code : "", "invalid_request");
+          assert.lengthOf(commands, 0);
+          return;
+        }
+        assert.isTrue(
+          Result.isSuccess(result),
+          `delegation was refused: ${Result.isFailure(result) ? result.failure.message : ""}`,
+        );
+        const command = commands[0] as {
+          projectId?: string;
+          runtimeMode: string;
+          workspaceStrategy?: { type: string; baseRef?: string };
+        };
+        assert.equal(command.projectId, otherProjectId);
+        assert.equal(command.workspaceStrategy?.type, "worktree");
+        assert.equal(command.workspaceStrategy?.baseRef, "a".repeat(40));
+        assert.deepEqual([...new Set(resolvedIn)], [otherRoot]);
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            providers: [
+              providerSnapshot({
+                instanceId: codexInstanceId,
+                driver: ProviderDriverKind.make("codex"),
+                model: "gpt-5.4",
+              }),
+            ],
+            adapterInstanceIds: [codexInstanceId],
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                hasReceipt: () => Effect.succeed(false),
+                getThreadRecords: (threadId) =>
+                  Effect.succeed(
+                    threadId === parentThreadId
+                      ? (() => {
+                          const parent = parentProjection(commands.length > 0 ? [task] : []);
+                          return {
+                            ...parent,
+                            thread: {
+                              ...parent.thread,
+                              ...(linked
+                                ? { linkOrigin: { sessionId: "peer-session", label: "laptop" } }
+                                : {}),
+                            },
+                          } as OrchestrationV2ThreadProjection;
+                        })()
+                      : childProjection,
+                  ),
+                dispatch: (command) =>
+                  Effect.sync(() => {
+                    commands.push(command);
+                    return {
+                      sequence: 1,
+                      storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
+                    } as never;
+                  }),
+              }),
+            wrapThreadLaunch: (real) =>
+              ThreadLaunchService.ThreadLaunchService.of({
+                ...real,
+                isNonGitProject: () => Effect.succeed(false),
+                childWorktreeRepositories: () => Effect.undefined,
+              }),
+            wrapGit: (real) =>
+              GitVcsDriver.GitVcsDriver.of({
+                ...real,
+                resolveCommit: ({ cwd }) =>
+                  Effect.sync(() => {
+                    resolvedIn.push(cwd);
+                    return { commitSha: "a".repeat(40) } as never;
+                  }),
+              }),
+            wrapProjects: (real) =>
+              ProjectService.ProjectService.of({
+                ...real,
+                getById: (id) =>
+                  Effect.succeedSome(
+                    (id === otherProjectId
+                      ? { id: otherProjectId, title: "repository", workspaceRoot: otherRoot }
+                      : { id: projectId, title: "bot", workspaceRoot: "/work/bot" }) as never,
+                  ),
+              }),
+          }),
+        ),
+      );
+    }),
+  );
+
   // docs/user/multi-repo-projects.md: each repository branches from the thread's base branch.
   it.effect(
     "starts a worktree child of a multi-repository project from the parent task folder's branch",
