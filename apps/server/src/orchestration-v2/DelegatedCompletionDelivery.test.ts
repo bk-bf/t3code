@@ -6718,4 +6718,86 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         assert.notEqual(finished?.completionDelivery?.state, "disposed");
       }),
   );
+
+  it.effect("a delegated task asked for another project starts its child there", () =>
+    Effect.gen(function* () {
+      const key = "other-project";
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const projects = yield* ProjectService.ProjectService;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make(`${key}-parent`);
+      const originRunId = RunId.make(`${key}-origin`);
+      const originRootId = NodeId.make(`${key}-origin-root`);
+      const otherProjectId = ProjectId.make(`${key}-repo`);
+      yield* seedParentWithTerminalTask({
+        threadId,
+        projectId: ProjectId.make(`${key}-bot`),
+        runId: originRunId,
+        rootNodeId: originRootId,
+        taskId: NodeId.make(`${key}-earlier`),
+        deliveryState: "acknowledged",
+        parentRunStatus: "running",
+        now,
+      });
+      yield* projects.create({
+        commandId: CommandId.make(`command:seed-project:${otherProjectId}`),
+        projectId: otherProjectId,
+        title: "Repository",
+        workspaceRoot: `/workspace/${otherProjectId}`,
+      });
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make(`event:${key}-origin-root`),
+            type: "node.updated",
+            threadId,
+            runId: originRunId,
+            nodeId: originRootId,
+            occurredAt: now,
+            payload: {
+              id: originRootId,
+              threadId,
+              runId: originRunId,
+              parentNodeId: null,
+              rootNodeId: originRootId,
+              kind: "root_turn",
+              status: "running",
+              countsForRun: true,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt: now,
+              completedAt: null,
+            },
+          },
+        ],
+      });
+      yield* orchestrator.dispatch({
+        type: "delegated_task.request",
+        createdBy: "agent",
+        creationSource: "mcp",
+        commandId: CommandId.make(`${key}-delegate`),
+        parentThreadId: threadId,
+        parentRunId: originRunId,
+        parentNodeId: originRootId,
+        task: "Work in the repository",
+        modelSelection,
+        runtimeMode: "auto",
+        interactionMode: "default",
+        projectId: otherProjectId,
+      });
+      const parent = yield* orchestrator.getThreadProjection(threadId);
+      const task = parent.subagents.find((candidate) => candidate.prompt === "Work in the repository");
+      assert.isDefined(task?.childThreadId);
+      const child = yield* orchestrator.getThreadProjection(task!.childThreadId!);
+      assert.equal(child.thread.projectId, otherProjectId);
+      assert.equal(child.thread.worktreePath, null);
+      assert.equal(child.thread.branch, null);
+      assert.equal(child.thread.runtimeMode, "auto");
+      assert.equal(child.thread.lineage.parentThreadId, threadId);
+    }),
+  );
 });
