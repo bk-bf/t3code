@@ -32,9 +32,13 @@ export const retainSettingsScope: SearchMiddleware<SettingsScopeSearch> = ({ sea
   return { ...previousScope, ...result };
 };
 
+export function isPhoneSettingsViewport(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(max-width: 47.99rem)").matches;
+}
+
 export function redirectSettingsEntry({ location }: { location: ParsedLocation }) {
   const pathname = location.pathname.replace(/\/+$/, "");
-  if (pathname === "/settings") {
+  if (pathname === "/settings" && !isPhoneSettingsViewport()) {
     throw redirect({ to: "/settings/general", replace: true });
   }
   const moved = movedSettingsPath(pathname, location.hash);

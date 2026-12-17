@@ -1,4 +1,6 @@
 import { m } from "../i18n/messages";
+import { botBubbleStyle, isBotProject, useBotManifest } from "../bots/botData";
+import "../bots/bots.css";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
@@ -1395,6 +1397,8 @@ export default function ChatView(props: ChatViewProps) {
       ? scopeProjectRef(activeThreadEnvironmentId, activeThreadProjectId)
       : null;
   const activeProject = useProject(activeProjectRef);
+  const activeBotProject = activeProject && isBotProject(activeProject) ? activeProject : null;
+  const activeBotManifest = useBotManifest(activeBotProject);
   const canMoveWorkspace = useAtomValue(canMoveThreadWorkspaceAtom(environmentId));
   const workspacePath = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
   const missingPath = missingWorkspacePath(serverRuntime?.lastError);
@@ -4002,9 +4006,11 @@ export default function ChatView(props: ChatViewProps) {
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-chat-column
+        data-bot-chat={activeBotProject ? "" : undefined}
         style={
           {
             "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
+            ...botBubbleStyle(activeBotManifest?.color),
           } as CSSProperties
         }
         inert={rightPanelMaximized}
