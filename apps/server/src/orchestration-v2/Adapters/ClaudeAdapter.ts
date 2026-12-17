@@ -13761,16 +13761,19 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ) === undefined
           ) {
             const now = yield* DateTime.now;
-            // Claude ended its native turn on this reply; the run continues only for the hook.
-            const answer = context.assistant.lastReply;
-            if (answer !== null) {
+            // The hook refused this reply; its text moves into the hook row and the
+            // continuation's reply is the answer.
+            const blocked = context.assistant.lastReply;
+            context.assistant.lastReply = null;
+            if (blocked !== null) {
               yield* publishAssistantArtifacts({
                 context,
-                ...answer,
-                createdAt: answer.startedAt,
+                nativeItemId: blocked.nativeItemId,
+                text: "",
+                startedAt: blocked.startedAt,
+                createdAt: blocked.startedAt,
                 status: "completed",
                 completedAt: now,
-                finalAnswer: true,
               });
             }
             const nativeItemId =
@@ -13801,7 +13804,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 source: { kind: "system" },
                 outcome: "updated",
                 summary: "Stop hook asked Claude to continue",
-                detail: stopHookFeedback.trim(),
+                detail:
+                  blocked === null
+                    ? stopHookFeedback.trim()
+                    : `${stopHookFeedback.trim()}\n\nBlocked reply:\n${blocked.text}`,
                 startedAt: now,
                 completedAt: now,
                 updatedAt: now,
