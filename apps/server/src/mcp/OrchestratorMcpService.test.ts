@@ -2643,7 +2643,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
   );
 
   it.effect.each([
-    { name: "starts a worktree child in another local project from its own checkout", linked: false },
+    {
+      name: "starts a worktree child in another local project from its own checkout",
+      linked: false,
+    },
     { name: "keeps a linked environment's tasks in its own project", linked: true },
   ])("$name", ({ linked }) =>
     Effect.gen(function* () {
