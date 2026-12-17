@@ -270,6 +270,33 @@ export const writesThreads = <P, A, E, R>(
     () => writingCaller,
   );
 
+/**
+ * Stops or interrupts threads. Stopping grants the target nothing, so it is not held to the
+ * caller's mode limits the way a write that drives the thread is; a fenced link still reaches
+ * only the threads its own link started.
+ */
+export const stopsThreads = <P, A, E, R>(
+  threads: (params: P) => ReadonlyArray<ThreadId | undefined>,
+  handle: (params: P) => Effect.Effect<A, E, R>,
+) =>
+  declare(
+    (params: P) =>
+      Effect.gen(function* () {
+        const caller = yield* writingCaller;
+        for (const threadId of threads(params)) {
+          if (threadId === undefined || threadId === caller.scope.thread?.threadId) continue;
+          const target = yield* caller.threads
+            .getThreadShell(threadId)
+            .pipe(Effect.mapError(unavailable));
+          if (target !== null && target.deletedAt === null) {
+            yield* assertSameLink(caller, target);
+          }
+        }
+        return yield* handle(params);
+      }),
+    () => writingCaller,
+  );
+
 const escalationDenied = (refusal: DispatchModeRefusal) =>
   new OrchestratorMcpFailure({
     code:
