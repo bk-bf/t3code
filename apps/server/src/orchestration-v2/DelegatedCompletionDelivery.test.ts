@@ -6790,7 +6790,9 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         projectId: otherProjectId,
       });
       const parent = yield* orchestrator.getThreadProjection(threadId);
-      const task = parent.subagents.find((candidate) => candidate.prompt === "Work in the repository");
+      const task = parent.subagents.find(
+        (candidate) => candidate.prompt === "Work in the repository",
+      );
       assert.isDefined(task?.childThreadId);
       const child = yield* orchestrator.getThreadProjection(task!.childThreadId!);
       assert.equal(child.thread.projectId, otherProjectId);

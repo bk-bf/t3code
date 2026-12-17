@@ -1382,7 +1382,7 @@ it.effect.each(["t3_thread_interrupt", "t3_workflow_stop"])(
           Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
           Effect.provideService(McpSchema.McpServerClient, client),
         );
-      expect(declaredFailure(result)?.code).not.toBe("runtime_mode_escalation_denied");
+      expect(JSON.stringify(result.content)).not.toContain("escalation_denied");
       expect(stopsReached).toEqual([toolName]);
     }).pipe(
       Effect.provide(

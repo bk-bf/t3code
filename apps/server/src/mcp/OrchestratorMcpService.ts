@@ -3071,7 +3071,12 @@ const make = Effect.gen(function* () {
           ? caller
           : {
               ...caller,
-              thread: { ...caller.thread, projectId: childProjectId, branch: null, worktreePath: null },
+              thread: {
+                ...caller.thread,
+                projectId: childProjectId,
+                branch: null,
+                worktreePath: null,
+              },
             };
       const parentRun =
         ThreadManagementService.latestActiveRun(parent) ??
@@ -4036,8 +4041,9 @@ const make = Effect.gen(function* () {
       } satisfies OrchestratorMcpThreadWaitResult;
     }),
     interruptThread: Effect.fn("OrchestratorMcpService.interruptThread")(function* (scope, input) {
-      const { parent, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
+      const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
+      if (scope.client?.linked === true) yield* assertTargetWithinLimits(limits, target.thread);
       const key = yield* requestKey(input.clientRequestId);
       // A peer from before `stop` drops it when decoding, so it interrupts
       // the run instead, as this call did then.
