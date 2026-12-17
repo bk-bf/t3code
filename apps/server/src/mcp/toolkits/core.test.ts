@@ -885,47 +885,72 @@ it.effect("a caller cannot rewrite a scheduled task that runs above its own mode
   );
 });
 
+const fullAccessTargetId = ThreadId.make("full-access-thread");
+
+const layerFullAccessThread = (stops: {
+  readonly stopWorkflow: () => Effect.Effect<never>;
+  readonly interruptThread: () => Effect.Effect<never>;
+  readonly forceStopThread: () => Effect.Effect<never>;
+}) =>
+  layerOrchestratorServer({
+    seedThreads: [
+      {
+        ...McpToolAccessTestkit.liveThreadShell(fullAccessTargetId, {
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          activeRunId: null,
+        }),
+        projectId: ProjectId.make("project-a"),
+      },
+    ],
+    wrapThreads: () => stops,
+  });
+
+const callOnFullAccessThread = (toolName: string, args: Record<string, unknown>) =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    return yield* server
+      .callTool({ name: toolName, arguments: { threadId: fullAccessTargetId, ...args } })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+  });
+
+it.effect("a caller cannot force-stop a thread that runs above its own modes", () =>
+  Effect.gen(function* () {
+    const result = yield* callOnFullAccessThread("t3_thread_force_stop", { runId: "run:active" });
+    expect(declaredFailure(result)).toMatchObject({ code: "runtime_mode_escalation_denied" });
+  }).pipe(
+    Effect.provide(
+      layerFullAccessThread({
+        stopWorkflow: () => Effect.die("unused"),
+        interruptThread: () => Effect.die("unused"),
+        forceStopThread: () => Effect.die("force stop must not dispatch above the ceiling"),
+      }),
+    ),
+  ),
+);
+
 it.effect.each([
   { toolName: "t3_thread_interrupt", args: {} },
-  { toolName: "t3_thread_force_stop", args: { runId: "run:active" } },
   { toolName: "t3_workflow_stop", args: { subagentId: "workflow-coordinator" } },
 ])(
-  "a caller cannot use $toolName on a thread that runs above its own modes",
+  "a caller can use $toolName to stop a thread that runs above its own modes",
   ({ toolName, args }) => {
-    const targetThreadId = ThreadId.make("full-access-thread");
+    const stopsReached: Array<string> = [];
+    const reached = (name: string) =>
+      Effect.sync(() => stopsReached.push(name)).pipe(Effect.andThen(Effect.die("stopped")));
     return Effect.gen(function* () {
-      const server = yield* McpServer.McpServer;
-      const result = yield* server
-        .callTool({
-          name: toolName,
-          arguments: {
-            threadId: targetThreadId,
-            ...args,
-          },
-        })
-        .pipe(
-          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
-          Effect.provideService(McpSchema.McpServerClient, client),
-        );
-      expect(declaredFailure(result)).toMatchObject({ code: "runtime_mode_escalation_denied" });
+      const result = yield* callOnFullAccessThread(toolName, args);
+      expect(JSON.stringify(result.content)).not.toContain("escalation_denied");
+      expect(stopsReached).toEqual([toolName]);
     }).pipe(
       Effect.provide(
-        layerOrchestratorServer({
-          seedThreads: [
-            {
-              ...McpToolAccessTestkit.liveThreadShell(targetThreadId, {
-                runtimeMode: "full-access",
-                interactionMode: "default",
-                activeRunId: null,
-              }),
-              projectId: ProjectId.make("project-a"),
-            },
-          ],
-          wrapThreads: () => ({
-            stopWorkflow: () => Effect.die("workflow stop must not dispatch above the ceiling"),
-            interruptThread: () => Effect.die("interrupt must not dispatch above the ceiling"),
-            forceStopThread: () => Effect.die("force stop must not dispatch above the ceiling"),
-          }),
+        layerFullAccessThread({
+          stopWorkflow: () => reached("t3_workflow_stop"),
+          interruptThread: () => reached("t3_thread_interrupt"),
+          forceStopThread: () => Effect.die("unused"),
         }),
       ),
     );
