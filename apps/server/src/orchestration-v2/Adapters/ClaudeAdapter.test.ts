@@ -12027,32 +12027,60 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
       ).values(),
     ];
 
-    it.effect(
-      "keeps answers a Stop hook continued past as final_answer alongside Stop hook notices",
-      () =>
-        Effect.gen(function* () {
-          const h = yield* makeClaudeHarness();
-          yield* h.startTurn("Check the changes.");
-          yield* h.claude.emitAll([
-            F.assistantText("Here is the answer."),
+    const assistantTexts = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) => [
+      ...new Map(
+        events.flatMap((e) =>
+          e.type === "message.updated" && e.message.role === "assistant"
+            ? [[e.message.id, e.message.text] as const]
+            : [],
+        ),
+      ).values(),
+    ];
+
+    it.effect.each([
+      {
+        blocks: 0,
+        notices: [],
+        texts: ["Here is the answer."],
+      },
+      {
+        blocks: 1,
+        notices: [
+          "Stop hook asked Claude to continue: [./check.sh]: Run the formatter before finishing.\n\nBlocked reply:\nHere is the answer.",
+        ],
+        texts: ["", "The formatter has run."],
+      },
+      {
+        blocks: 2,
+        notices: [
+          "Stop hook asked Claude to continue: [./check.sh]: Run the formatter before finishing.\n\nBlocked reply:\nHere is the answer.",
+          "Stop hook asked Claude to continue: [./check.sh]: Run the linter.\n\nBlocked reply:\nThe formatter has run.",
+        ],
+        texts: ["", "", "The linter has run."],
+      },
+    ])("shows only the reply no Stop hook blocked, blocks=$blocks", ({ blocks, notices, texts }) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        yield* h.startTurn("Check the changes.");
+        const rounds = [
+          [F.assistantText("Here is the answer.")],
+          [
             stopHookFeedback("stop-hook", "./check.sh", "Run the formatter before finishing."),
             F.assistantText("The formatter has run."),
+          ],
+          [
             stopHookFeedback(undefined, "./check.sh", "Run the linter."),
             F.assistantText("The linter has run."),
-            stopHookFeedback(undefined, "./check.sh", "Run the tests."),
-            F.assistantText("The tests pass."),
-            F.result({ result: "The tests pass." }),
-          ]);
-          assert.equal((yield* h.awaitTerminal(1)).status, "completed");
-          assert.deepEqual(stopHookEffects(h.harness.events()), [
-            "final answer: Here is the answer.",
-            "Stop hook asked Claude to continue: [./check.sh]: Run the formatter before finishing.",
-            "final answer: The formatter has run.",
-            "Stop hook asked Claude to continue: [./check.sh]: Run the linter.",
-            "final answer: The linter has run.",
-            "Stop hook asked Claude to continue: [./check.sh]: Run the tests.",
-          ]);
-        }).pipe(Effect.provide(layerAdapterTest)),
+          ],
+        ];
+        yield* h.claude.emitAll([
+          ...rounds.slice(0, blocks + 1).flat(),
+          F.result({ result: texts.at(-1)! }),
+        ]);
+        assert.equal((yield* h.awaitTerminal(1)).status, "completed");
+        assert.deepEqual(stopHookEffects(h.harness.events()), notices);
+        assert.deepEqual(assistantTexts(h.harness.events()), texts);
+      }).pipe(Effect.provide(layerAdapterTest)),
     );
 
     it.effect(
