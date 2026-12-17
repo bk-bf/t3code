@@ -1365,9 +1365,10 @@ function scheduledTask(id: string, runtimeMode: "auto" | "full-access"): never {
 }
 
 it.effect.each(["t3_thread_interrupt", "t3_workflow_stop"])(
-  "a caller cannot use %s on a thread that runs above its own modes",
-  (toolName) =>
-    Effect.gen(function* () {
+  "a caller can use %s to stop a thread that runs above its own modes",
+  (toolName) => {
+    const stopsReached: Array<string> = [];
+    return Effect.gen(function* () {
       const server = yield* McpServer.McpServer;
       const result = yield* server
         .callTool({
@@ -1381,7 +1382,8 @@ it.effect.each(["t3_thread_interrupt", "t3_workflow_stop"])(
           Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
           Effect.provideService(McpSchema.McpServerClient, client),
         );
-      expect(declaredFailure(result)).toMatchObject({ code: "runtime_mode_escalation_denied" });
+      expect(declaredFailure(result)?.code).not.toBe("runtime_mode_escalation_denied");
+      expect(stopsReached).toEqual([toolName]);
     }).pipe(
       Effect.provide(
         layerOrchestratorToolkit.pipe(
@@ -1407,8 +1409,14 @@ it.effect.each(["t3_thread_interrupt", "t3_workflow_stop"])(
                   },
                   runs: [],
                 } as never),
-              stopWorkflow: () => Effect.die("workflow stop must not dispatch above the ceiling"),
-              interruptThread: () => Effect.die("interrupt must not dispatch above the ceiling"),
+              stopWorkflow: () =>
+                Effect.sync(() => stopsReached.push("t3_workflow_stop")).pipe(
+                  Effect.andThen(Effect.die("stopped")),
+                ),
+              interruptThread: () =>
+                Effect.sync(() => stopsReached.push("t3_thread_interrupt")).pipe(
+                  Effect.andThen(Effect.die("stopped")),
+                ),
             }),
           ),
           Layer.provide(ServerSettings.layerTest()),
@@ -1428,7 +1436,8 @@ it.effect.each(["t3_thread_interrupt", "t3_workflow_stop"])(
           Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
         ),
       ),
-    ),
+    );
+  },
 );
 
 it.effect(

@@ -3053,16 +3053,26 @@ const make = Effect.gen(function* () {
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
       }
-      const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
-      if (
-        input.target?.projectId !== undefined &&
-        input.target.projectId !== parent.thread.projectId
-      ) {
+      const { scope, parent: caller } = yield* loadThreadCaller(callerScope, "delegate_task");
+      const otherProjectId =
+        input.target?.projectId !== undefined && input.target.projectId !== caller.thread.projectId
+          ? input.target.projectId
+          : undefined;
+      if (otherProjectId !== undefined && caller.thread.linkOrigin !== undefined) {
         return yield* failure(
           "invalid_request",
-          "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
+          "Work started through a linked environment runs its tasks in its own project. Omit target.projectId.",
         );
       }
+      const childProjectId =
+        otherProjectId === undefined ? undefined : (yield* requireProject(otherProjectId)).id;
+      const parent =
+        childProjectId === undefined
+          ? caller
+          : {
+              ...caller,
+              thread: { ...caller.thread, projectId: childProjectId, branch: null, worktreePath: null },
+            };
       const parentRun =
         ThreadManagementService.latestActiveRun(parent) ??
         (yield* backgroundSubagentRun(scope, parent.thread.id));
@@ -3193,6 +3203,7 @@ const make = Effect.gen(function* () {
               modelSelection: target.modelSelection,
               runtimeMode,
               interactionMode,
+              ...(childProjectId === undefined ? {} : { projectId: childProjectId }),
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
@@ -4025,9 +4036,8 @@ const make = Effect.gen(function* () {
       } satisfies OrchestratorMcpThreadWaitResult;
     }),
     interruptThread: Effect.fn("OrchestratorMcpService.interruptThread")(function* (scope, input) {
-      const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
+      const { parent, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
-      yield* assertTargetWithinLimits(limits, target.thread);
       const key = yield* requestKey(input.clientRequestId);
       // A peer from before `stop` drops it when decoding, so it interrupts
       // the run instead, as this call did then.
