@@ -684,6 +684,18 @@ describe("pressure levels", () => {
       expected: { io: "elevated" },
     },
     {
+      name: "storage stalling most tasks short of the severe level",
+      previous: {},
+      sample: { ...quiet, ioFull: 49 },
+      expected: { io: "elevated" },
+    },
+    {
+      name: "storage stalling nearly every task",
+      previous: {},
+      sample: { ...quiet, ioFull: 50 },
+      expected: { io: "severe" },
+    },
+    {
       name: "a disk under 5 GiB free",
       previous: {},
       sample: { ...quiet, diskFreeBytes: 4 * GiB },
@@ -697,6 +709,14 @@ describe("pressure levels", () => {
     },
   ] as const)("reads $name", ({ previous, sample, expected }) => {
     expect(HostResources.nextPressureLevels(levels(previous), sample)).toEqual(levels(expected));
+  });
+
+  it("shows a severe disk stall only after it has lasted the hold", () => {
+    const held = HostResources.IO_SEVERE_HOLD_SAMPLES;
+    expect(HostResources.heldIoLevel(held - 1, "severe")).toBe("elevated");
+    expect(HostResources.heldIoLevel(held, "severe")).toBe("severe");
+    expect(HostResources.heldIoLevel(1, "elevated")).toBe("elevated");
+    expect(HostResources.heldIoLevel(0, "none")).toBe("none");
   });
 
   it("does not say memory is slowing agents while only a job outside T3 stalls at its own limit", () => {
@@ -807,6 +827,27 @@ describe("HostResources pressure on Linux", () => {
           "/sys/fs/cgroup/agents/memory.stat": [
             `inactive_file ${75 * GiB}\n`,
             `inactive_file ${GiB}\n`,
+          ],
+        }),
+      ),
+    ),
+  );
+
+  it.effect("shows a severe I/O stall only once it has lasted the hold", () =>
+    Effect.gen(function* () {
+      const levels: Array<string> = [];
+      for (let sample = 0; sample < HostResources.IO_SEVERE_HOLD_SAMPLES; sample++) {
+        yield* TestClock.adjust("5 seconds");
+        levels.push((yield* readPressure).io);
+      }
+      expect(levels.slice(0, -1).every((level) => level === "elevated")).toBe(true);
+      expect(levels.at(-1)).toBe("severe");
+    }).pipe(
+      Effect.provide(
+        pressured({
+          "/proc/pressure/cpu": ["some avg10=0.00 avg60=0.00\nfull avg10=0.00 avg60=0.00\n"],
+          "/sys/fs/cgroup/agents/io.pressure": [
+            "some avg10=70.00 avg60=65.00\nfull avg10=70.00 avg60=65.00\n",
           ],
         }),
       ),
