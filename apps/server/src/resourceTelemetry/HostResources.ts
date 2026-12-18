@@ -316,7 +316,8 @@ export function nextPressureLevels(
             sample.cpuIdle,
           )
         : previous.cpu;
-  const io = sample.ioFull === null ? previous.io : grade(previous.io, sample.ioFull, 10, 30);
+  const io =
+    sample.ioFull === null ? previous.io : grade(previous.io, sample.ioFull, 10, IO_SEVERE_FULL);
   const disk =
     sample.diskFreeBytes === null || sample.diskTotalBytes === null
       ? previous.disk
@@ -326,6 +327,13 @@ export function nextPressureLevels(
 
 const PRESSURE_INTERVAL = "5 seconds";
 const MAC_MEMORY_WARNING_BYTES = 8 * 1024 ** 3;
+const IO_SEVERE_FULL = 50;
+export const IO_SEVERE_HOLD_SAMPLES = 18;
+
+/** A disk stall earns the warning only after staying severe for the hold. */
+export function heldIoLevel(severeSamples: number, level: HostPressureLevel): HostPressureLevel {
+  return level === "severe" && severeSamples < IO_SEVERE_HOLD_SAMPLES ? "elevated" : level;
+}
 // Sampling stops while nobody listens; after a longer gap a problem may have cleared and returned.
 const EPISODE_GAP_MS = 30_000;
 const MAX_UNREAD_PRESSURE_SAMPLES = 6;
@@ -719,6 +727,7 @@ const make = Effect.fn("makeHostResources")(function* () {
   );
   const lastSampledAt = yield* Ref.make<number | null>(null);
   const unreadSamples = yield* Ref.make({ memory: 0, cpu: 0, io: 0, disk: 0 });
+  const ioSevereSamples = yield* Ref.make(0);
   const lastHostCpu = yield* Ref.make<CpuReading | null>(null);
   const lastSnapshotCpu = yield* Ref.make<CpuReading | null>(null);
   const lastAgentCpu = yield* Ref.make<{
@@ -1181,7 +1190,11 @@ const make = Effect.fn("makeHostResources")(function* () {
       io: sample.ioFull === null ? counts.io + 1 : 0,
       disk: disk === null ? counts.disk + 1 : 0,
     }));
-    const graded = nextPressureLevels(previous, sample);
+    const rawGraded = nextPressureLevels(previous, sample);
+    const severeIoSamples = yield* Ref.updateAndGet(ioSevereSamples, (count) =>
+      rawGraded.io === "severe" ? count + 1 : 0,
+    );
+    const graded = { ...rawGraded, io: heldIoLevel(severeIoSamples, rawGraded.io) };
     // Agents also stall on cache reclaim and huge-page compaction with plenty of memory left. Only
     // room under every limit rules out a shortage: an ancestor's cap can be tighter than the slice's.
     const stalledWithRoom =
