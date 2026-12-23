@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>T3 Code lanes</title>
+    <style>
+      :root {
+        --bg: #050505;
+        --fg: #f5f5f5;
+        --muted: #a3a3a3;
+        --line: rgb(255 255 255 / 0.1);
+        --chip: rgb(255 255 255 / 0.08);
+        color-scheme: dark;
+      }
+      :root[data-theme="light"] {
+        --bg: #fafafa;
+        --fg: #262626;
+        --muted: #737373;
+        --line: rgb(0 0 0 / 0.1);
+        --chip: rgb(0 0 0 / 0.06);
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 13px/1.4 "Inter Variable", Inter, system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 16px;
+        background: color-mix(in srgb, var(--bg) 88%, transparent);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--line);
+      }
+      header strong {
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .tag {
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 1px 8px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      nav {
+        display: flex;
+        gap: 2px;
+        margin-left: auto;
+        overflow-x: auto;
+      }
+      nav a,
+      .seg button {
+        border: 0;
+        border-radius: 6px;
+        padding: 4px 8px;
+        background: none;
+        color: var(--muted);
+        font: inherit;
+        text-decoration: none;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      nav a:hover,
+      .seg button:hover {
+        color: var(--fg);
+      }
+      .seg {
+        display: flex;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 1px;
+      }
+      .seg button[aria-pressed="true"] {
+        background: var(--chip);
+        color: var(--fg);
+      }
+      section {
+        padding: 20px 16px 8px;
+      }
+      h2 {
+        margin: 0 0 12px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-start;
+      }
+      .row.fluid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+      }
+      figure {
+        margin: 0;
+        min-width: 0;
+        max-width: 100%;
+      }
+      figcaption {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        margin-bottom: 6px;
+        font-weight: 500;
+      }
+      figcaption b {
+        display: inline-grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        background: var(--chip);
+        font-size: 11px;
+        font-weight: 600;
+      }
+      figcaption span {
+        color: var(--muted);
+        font-weight: 400;
+      }
+      .port {
+        position: relative;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--bg);
+      }
+      .phone .port {
+        border-radius: 28px;
+      }
+      .port iframe {
+        position: absolute;
+        border: 0;
+        transform-origin: 0 0;
+      }
+      @media (max-width: 640px) {
+        nav {
+          display: none;
+        }
+        .seg {
+          margin-left: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Lanes</strong>
+      <span class="tag">sample data</span>
+      <nav>
+        <a href="#indicator">Indicator</a>
+        <a href="#lineage">Lineage</a>
+        <a href="#chat">Chat</a>
+        <a href="#phone">Phone</a>
+      </nav>
+      <div class="seg" role="group" aria-label="Theme">
+        <button type="button" data-theme-choice="dark">Dark</button>
+        <button type="button" data-theme-choice="light">Light</button>
+      </div>
+    </header>
+
+    <section id="indicator">
+      <h2>Sidebar indicator</h2>
+      <div class="row">
+        <figure data-q="indicator=count" data-w="1280" data-h="700" data-clip="0,100,256,500">
+          <figcaption><b>A</b> Count</figcaption>
+        </figure>
+        <figure data-q="indicator=pips" data-w="1280" data-h="700" data-clip="0,100,256,500">
+          <figcaption><b>B</b> Pips</figcaption>
+        </figure>
+        <figure data-q="indicator=pill" data-w="1280" data-h="700" data-clip="0,100,256,500">
+          <figcaption><b>C</b> Pill</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="lineage">
+      <h2>Lineage</h2>
+      <div class="row">
+        <figure data-q="lineage=rows" data-w="1280" data-h="720" data-clip="256,0,1024,720">
+          <figcaption><b>A</b> Rows</figcaption>
+        </figure>
+        <figure data-q="lineage=switcher" data-w="1280" data-h="720" data-clip="256,0,1024,720">
+          <figcaption><b>B</b> Switcher</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="chat">
+      <h2>Chat</h2>
+      <div class="row fluid">
+        <figure data-q="branch=rail" data-h="1180" data-fluid>
+          <figcaption><b>A</b> Rail</figcaption>
+        </figure>
+        <figure data-q="branch=card" data-h="1180" data-fluid>
+          <figcaption><b>B</b> Card</figcaption>
+        </figure>
+        <figure data-q="branch=tag" data-h="1180" data-fluid>
+          <figcaption><b>C</b> Tag</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="phone">
+      <h2>Phone</h2>
+      <div class="row">
+        <figure
+          class="phone"
+          data-q="indicator=pill&lineage=switcher&branch=rail"
+          data-w="390"
+          data-h="844"
+        >
+          <figcaption>Chat <span>C · B · A</span></figcaption>
+        </figure>
+        <figure
+          class="phone"
+          data-q="indicator=pill&lineage=switcher&branch=rail&open=sidebar"
+          data-w="390"
+          data-h="844"
+        >
+          <figcaption>List <span>C</span></figcaption>
+        </figure>
+        <figure
+          class="phone"
+          data-q="indicator=pill&lineage=switcher&branch=rail&open=details"
+          data-w="390"
+          data-h="844"
+        >
+          <figcaption>Lineage <span>B</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <script>
+      const params = new URLSearchParams(location.search);
+      let theme = params.get("theme") === "light" ? "light" : "dark";
+      const figures = [...document.querySelectorAll("figure[data-q]")];
+      const ports = new Map();
+
+      for (const figure of figures) {
+        const port = document.createElement("div");
+        port.className = "port";
+        figure.append(port);
+        ports.set(figure, port);
+      }
+
+      function layout(figure) {
+        const port = ports.get(figure);
+        const frame = port.firstElementChild;
+        const height = Number(figure.dataset.h);
+        if (figure.hasAttribute("data-fluid")) {
+          port.style.height = `${height}px`;
+          if (frame) Object.assign(frame.style, { width: "100%", height: "100%", left: 0, top: 0 });
+          return;
+        }
+        const width = Number(figure.dataset.w);
+        const [x, y, clipWidth, clipHeight] = (figure.dataset.clip ?? `0,0,${width},${height}`)
+          .split(",")
+          .map(Number);
+        const available = figure.parentElement.clientWidth;
+        const scale = Math.min(1, available / clipWidth);
+        port.style.width = `${clipWidth * scale}px`;
+        port.style.height = `${clipHeight * scale}px`;
+        if (frame) {
+          Object.assign(frame.style, {
+            width: `${width}px`,
+            height: `${height}px`,
+            left: `${-x * scale}px`,
+            top: `${-y * scale}px`,
+            transform: `scale(${scale})`,
+          });
+        }
+      }
+
+      function mount(figure) {
+        const port = ports.get(figure);
+        if (port.firstElementChild) return;
+        const frame = document.createElement("iframe");
+        frame.title = figure.querySelector("figcaption").textContent.trim();
+        frame.src = `app/lanes-app.html?theme=${theme}&${figure.dataset.q}`;
+        port.append(frame);
+        layout(figure);
+      }
+
+      function unmount(figure) {
+        ports.get(figure).replaceChildren();
+      }
+
+      const near = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) if (entry.isIntersecting) mount(entry.target);
+        },
+        { rootMargin: "500px 0px" },
+      );
+      const far = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) if (!entry.isIntersecting) unmount(entry.target);
+        },
+        { rootMargin: "3000px 0px" },
+      );
+
+      function applyTheme() {
+        document.documentElement.dataset.theme = theme;
+        for (const button of document.querySelectorAll("[data-theme-choice]")) {
+          button.setAttribute("aria-pressed", String(button.dataset.themeChoice === theme));
+        }
+        for (const figure of figures) {
+          const mounted = ports.get(figure).firstElementChild !== null;
+          unmount(figure);
+          if (mounted) mount(figure);
+        }
+      }
+
+      for (const button of document.querySelectorAll("[data-theme-choice]")) {
+        button.addEventListener("click", () => {
+          theme = button.dataset.themeChoice;
+          history.replaceState(null, "", `?theme=${theme}${location.hash}`);
+          applyTheme();
+        });
+      }
+
+      applyTheme();
+      for (const figure of figures) {
+        layout(figure);
+        near.observe(figure);
+        far.observe(figure);
+      }
+      addEventListener("resize", () => figures.forEach(layout));
+    </script>
+  </body>
+</html>

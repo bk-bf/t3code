@@ -90,7 +90,7 @@ export const LANES: ReadonlyArray<Lane> = [
     state: "replied",
     openedAt: iso(6),
     mergedAt: null,
-    messages: 2,
+    messages: 4,
   },
   {
     id: LANE_GATE,
@@ -293,6 +293,11 @@ const sweepLane = laneThread(LANES[1]!, [
     assistant:
       "Yes. The sweep has not started; I'll hold it until the TPS gate passes and tell Perf. Do you want the gate rerun on the caravan map as well?",
   },
+  {
+    minutes: 3,
+    user: "yes, rerun it on caravan",
+    assistant: "Queued the caravan rerun behind the merge.",
+  },
 ]);
 const gateLane = laneThread(LANES[2]!, [
   {
@@ -303,19 +308,8 @@ const gateLane = laneThread(LANES[2]!, [
 ]);
 
 function leadThread(): FakeThread {
-  const first = RunId.make("lead-run-0");
   const second = RunId.make("lead-run-1");
   const own: OrchestrationV2TurnItem[] = [
-    userItem(LEAD, first, "lead-user-0", 0, "where is creature pathing?", ago(52)),
-    assistantItem(
-      LEAD,
-      first,
-      "lead-assistant-0",
-      1,
-      "Ready to land. The flow field cache passes the sim suite and holds 60 TPS on the 400-creature map; pull request 702 is green.",
-      false,
-      ago(51),
-    ),
     userItem(
       LEAD,
       second,
@@ -344,7 +338,17 @@ function leadThread(): FakeThread {
       false,
       ago(13),
     ),
-    commandItem(LEAD, second, "lead-command-2", 7, "pnpm chain wait tps-gate", ago(12), true),
+    commandItem(LEAD, second, "lead-command-2", 7, "pnpm chain wait tps-gate", ago(12)),
+    assistantItem(
+      LEAD,
+      second,
+      "lead-assistant-3",
+      8,
+      "The TPS gate passed: 61 TPS on the 400-creature map. Merging pull request 702.",
+      false,
+      ago(5),
+    ),
+    commandItem(LEAD, second, "lead-command-3", 9, "gh pr merge 702 --squash", ago(4), true),
   ];
   const visible = [
     ...own.map((item) => ({ item, sourceThreadId: LEAD })),
@@ -364,8 +368,7 @@ function leadThread(): FakeThread {
     modelSelection: MODEL,
     at: ago(24),
     runs: [
-      run(LEAD, first, 1, "lead-user-0", MODEL, ago(52)),
-      run(LEAD, second, 2, "lead-user-1", MODEL, ago(24), true),
+      run(LEAD, second, 1, "lead-user-1", MODEL, ago(24), true),
     ],
     items: own,
     visible,
@@ -414,10 +417,10 @@ export const THREADS: ReadonlyArray<FakeThread> = [
     pullRequests: [pullRequest(11, "Lanes behind the Labs switch")],
   },
   { ...plainThread("tetra", "Tetra", TETRA, 240, bot("a5")), issues: issues(TETRA, 6, 20) },
-  plainThread("trailer", "Cinematic trailer pipeline", FANTASIA, 17, working(17, "trailer-run")),
-  plainThread("caravan", "Caravan AI perf sweep", FANTASIA, 41, {
-    ...working(41, "caravan-run"),
-    runningSubagentCount: 3,
-  }),
+  plainThread("trailer", "Cinematic trailer pipeline", FANTASIA, 17, {}),
   plainThread("saves", "Save format migration", FANTASIA, 130, {}),
 ];
+
+export const THREAD_TITLES = new Map<string, string>(
+  THREADS.map((thread) => [thread.id, thread.title]),
+);
