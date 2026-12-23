@@ -173,6 +173,7 @@ const setup = Effect.fn("lanesTest.setup")(function* (lanesEnabled: boolean) {
       turnRunning,
       laneWas,
       events,
+      idle: reactions.awaitIdle,
       release: (key: string) =>
         TestClock.adjust("1 second").pipe(
           Effect.andThen(Deferred.succeed(holds.get(key)!, undefined)),
@@ -260,10 +261,31 @@ it.effect("two lanes answer a busy agent and collapse into its running turn", ()
         "collapse_queued",
         "finished",
         "first_output",
+        "first_step",
+        "lane_run_started",
         "opened",
         "rerouted",
       ]);
     }
+    for (const merge of events.filter((event) => event.event === "collapse_queued")) {
+      assert.deepInclude(merge, {
+        missingMessageCount: 0,
+        uncopiedMessageCount: 0,
+        copiesInOrder: true,
+        inTimeOrder: true,
+      });
+      const delivered = events.find(
+        (event) =>
+          event.event === "collapse_delivered" && event.laneThreadId === merge.laneThreadId,
+      );
+      assert.equal(delivered?.characters, merge.characters);
+    }
+    assert.deepEqual(
+      events
+        .filter((event) => String(event.event).startsWith("turn_"))
+        .map((event) => event.trigger),
+      ["user"],
+    );
     assert.isTrue(events.every((event) => event.v === 1 && typeof event.time === "string"));
     assert.notInclude(JSON.stringify(events), "heron");
   }).pipe(Effect.scoped),
@@ -324,6 +346,34 @@ it.effect("with lanes off a message waits in the queue as before", () =>
         event.payload.status === "completed",
     );
     assert.isUndefined(test.takeContext(mainId));
+    const answer = { mainThreadId: mainId, delivery: "queued", answered: true };
+    assert.deepInclude(
+      (yield* test.events).find((event) => event.event === "lanes_off_answer"),
+      answer,
+    );
+  }).pipe(Effect.scoped),
+);
+
+it.effect("with lanes on a slash command waits in the queue and its answer is reported", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    yield* test.send("/status");
+    assert.deepInclude(
+      (yield* test.events).find((event) => event.event === "message_waiting"),
+      { mainThreadId: mainId, messageId: "message:/status", delivery: "queued" },
+    );
+    yield* test.release("build");
+    yield* test.until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.payload.ordinal === 2 &&
+        event.payload.status === "completed",
+    );
+    yield* test.idle;
+    assert.deepInclude(
+      (yield* test.events).find((event) => event.event === "message_settled"),
+      { mainThreadId: mainId, messageId: "message:/status", answered: true },
+    );
   }).pipe(Effect.scoped),
 );
 

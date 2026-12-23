@@ -18,7 +18,7 @@ import { firstLineTitle } from "../../mcp/firstLineTitle.ts";
 import { isNativeMaintenanceCommand } from "../CommandPolicy.ts";
 import type { ProjectionStoreV2Shape } from "../ProjectionStore.ts";
 import type { makeLaneHub } from "./LaneHub.ts";
-import { laneFailureReason, type LaneFailureStage } from "./laneEvents.ts";
+import { laneFailureReason, type LaneFailureStage, SLOW_LANE_STEP_MS } from "./laneEvents.ts";
 import { isLaneOf, laneMessageIdFor, laneThreadIdFor } from "./laneRecord.ts";
 
 type MessageCommand = Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>;
@@ -176,6 +176,7 @@ export const makeLaneRouter = <E, E2>(deps: {
       if (run === undefined) return undefined;
 
       const now = yield* DateTime.now;
+      hub.routedFrom(command.messageId);
       const laneMessageId = laneMessageIdFor(command.messageId);
       const title = firstLineTitle(command.text) || "Lane";
       const selection = command.modelSelection ?? thread.modelSelection;
@@ -237,10 +238,18 @@ export const makeLaneRouter = <E, E2>(deps: {
             ? null
             : DateTime.toEpochMillis(now) - DateTime.toEpochMillis(run.startedAt),
       });
+      const durationMs = DateTime.toEpochMillis(yield* DateTime.now) - DateTime.toEpochMillis(now);
+      if (durationMs >= SLOW_LANE_STEP_MS)
+        hub.record({ ...ids, event: "slow_step", step: "route", durationMs });
       return laneThreadId;
     },
     (effect, command) =>
       effect.pipe(
+        Effect.tap((laneThreadId) =>
+          Effect.sync(() => {
+            if (laneThreadId === undefined) hub.notRouted(command.messageId);
+          }),
+        ),
         Effect.catchCause((cause) =>
           Effect.sync(() => {
             hub.record({
