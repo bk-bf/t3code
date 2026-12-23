@@ -31,6 +31,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
@@ -537,10 +538,17 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       // Off: no offered tool names groups, a direct call finds no tool, and a launch groups nothing.
       const whileOff = yield* offered(agent(false));
       assert.isTrue(whileOff.some((tool) => tool.name === "t3_thread_organize"));
+      // The launch tool's `group` stays advertised: only whole tools hide. It refuses below.
+      const withoutLaunchGroup = (tool: (typeof whileOff)[number]) => {
+        if (tool.name !== "t3_thread_launch") return tool.inputSchema;
+        const schema = tool.inputSchema as { properties: Record<string, unknown> };
+        const { group: _group, ...properties } = schema.properties;
+        return { ...schema, properties };
+      };
       assert.deepEqual(
         whileOff
           .filter((tool) =>
-            /group/i.test(JSON.stringify([tool.name, tool.description, tool.inputSchema])),
+            /group/i.test(JSON.stringify([tool.name, tool.description, withoutLaunchGroup(tool)])),
           )
           .map((tool) => tool.name),
         [],
@@ -565,6 +573,55 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
           threadId,
           group,
         });
+
+      const events = yield* EventStore.EventStoreV2;
+      // Every group any client was ever told the thread is in.
+      const publishedGroups = (threadId: ThreadId) =>
+        events.read({ threadId }).pipe(
+          Stream.runCollect,
+          Effect.map((stored) => {
+            const groups = Array.from(stored).flatMap(({ event }) =>
+              event.type.startsWith("thread.") && "id" in event.payload
+                ? [(event.payload as { group?: ThreadGroup | null }).group ?? null]
+                : [],
+            );
+            assert.isNotEmpty(groups);
+            return [...new Set(groups.map((group) => group?.id ?? null))];
+          }),
+        );
+      // Off: a named group refuses the launch, and null is what happens anyway.
+      const refusedWhileOff = yield* call(agent(false), "t3_thread_launch", {
+        projectId,
+        title: "Named while off",
+        modelSelection: { instanceId, model: "gpt-5" },
+        group: { id: "sneaky", name: "Sneaky" },
+      });
+      assert.equal(failureCode(refusedWhileOff), "capability_denied");
+      assert.equal(
+        yield* groupOf(yield* launch(agent(false), "Null while off", { group: null })),
+        null,
+      );
+
+      // A named group or null is set at creation and leaves an ungrouped caller alone.
+      const named = {
+        id: "named",
+        name: "Named",
+        icon: { kind: "lucide", name: "rocket", color: "violet" },
+      } as const;
+      const namedRetry = { clientRequestId: "named-worker", group: named };
+      const inNamed = yield* launch(agent(true), "Named worker", namedRetry);
+      assert.deepEqual(yield* groupOf(inNamed), named);
+      assert.deepEqual(yield* publishedGroups(inNamed), ["named"]);
+      const loose = yield* launch(agent(true), "Loose worker", { group: null });
+      assert.equal(yield* groupOf(loose), null);
+      assert.deepEqual(yield* publishedGroups(loose), [null]);
+      assert.equal(yield* groupOf(parent), null);
+      // A retry does not move it back.
+      const elsewhere = { id: "elsewhere", name: "Elsewhere" };
+      yield* setGroup(inNamed, null);
+      yield* setGroup(inNamed, elsewhere);
+      assert.equal(yield* launch(agent(true), "Named worker", namedRetry), inNamed);
+      assert.deepEqual(yield* groupOf(inNamed), elsewhere);
 
       // On: a launch puts the parent and the new thread in one group named after the parent.
       assert.isTrue((yield* offered(agent(true))).some((tool) => tool.name === "t3_thread_group"));
