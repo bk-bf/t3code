@@ -262,7 +262,10 @@ const make = Effect.gen(function* () {
     }
     return {
       missingMessageCount: messages.filter(
-        (message) => message.text.trim() !== "" && !input.text.includes(message.text),
+        (message) =>
+          message.notification === undefined &&
+          message.text.trim() !== "" &&
+          !input.text.includes(message.text),
       ).length,
       uncopiedMessageCount,
       copiesInOrder: ordinals.every((ordinal, at) => at === 0 || ordinals[at - 1]! < ordinal),
