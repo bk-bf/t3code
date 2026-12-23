@@ -1,0 +1,16 @@
+import { chromium } from "playwright";
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+page.on("pageerror", (e) => console.log("pageerror:", e.message.slice(0, 800)));
+page.on("console", (m) => { if (m.type() !== "debug") console.log(m.type() + ":", m.text().slice(0, 300)); });
+const pending = new Set();
+page.on("request", (r) => pending.add(r.url()));
+page.on("requestfinished", (r) => pending.delete(r.url()));
+page.on("requestfailed", (r) => { pending.delete(r.url()); console.log("failed:", r.url(), r.failure()?.errorText); });
+page.on("response", (r) => { if (r.status() >= 400) console.log(r.status(), r.url()); });
+await page.goto(process.argv[2], { waitUntil: "load", timeout: 120000 });
+await page.waitForTimeout(Number(process.argv[3] ?? 20000));
+console.log("pending:", [...pending].slice(0, 10));
+console.log("text:", (await page.evaluate(() => document.body.innerText)).slice(0, 500));
+console.log("root children:", await page.evaluate(() => document.getElementById("root")?.children.length));
+await browser.close();
