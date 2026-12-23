@@ -5,6 +5,7 @@ import {
   NonNegativeInt,
   TrimmedNonEmptyString,
   ThreadId,
+  ThreadGroup,
   RunId,
   ProjectId,
 } from "@t3tools/contracts/baseSchemas";
@@ -234,6 +235,11 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
       }),
     ),
     clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+    group: Schema.optional(
+      Schema.NullOr(ThreadGroup).annotate({
+        description: "Start in this group; null: none. Omit: joins yours.",
+      }),
+    ).annotateKey({ advertiseNull: true }),
     notifyOnCompletion: Schema.optional(
       Schema.Boolean.annotate({
         description:
