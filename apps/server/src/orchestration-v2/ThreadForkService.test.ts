@@ -110,7 +110,7 @@ function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2Thr
 const planFork = (
   sourceRun: OrchestrationV2Run,
   sourceProjection = makeSourceProjection(sourceRun),
-  options: { readonly sideChat?: boolean } = {},
+  options: { readonly sideChat?: boolean; readonly lane?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const service = yield* ThreadForkService.ThreadForkServiceV2;
@@ -281,6 +281,19 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
       { sideChat: true },
     ).pipe(Effect.flip);
     assert.equal(fromSubagent.cause, "A subagent cannot start a side chat.");
+    const lane = yield* planFork(
+      sourceRun,
+      {
+        ...subagentSource,
+        thread: {
+          ...subagentSource.thread,
+          lineage: { ...subagentSource.thread.lineage, relationshipToParent: "subagent" },
+        },
+      },
+      { sideChat: true, lane: true },
+    );
+    assert.equal(lane.targetThread.lineage.relationshipToParent, "fork");
+    assert.equal(lane.targetThread.lineage.lane?.status, "open");
 
     const delegatedSource = makeSourceProjection(sourceRun);
     const fromDelegated = yield* planFork(

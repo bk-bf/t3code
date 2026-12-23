@@ -715,7 +715,10 @@ const runResultText = Effect.fn("cli.thread.runResultText")(function* (
   );
   const item = items.findLast(
     (candidate) =>
-      candidate.runId === runId && candidate.type === type && !isWithdrawnReply(candidate),
+      candidate.runId === runId &&
+      candidate.type === type &&
+      candidate.laneThreadId === undefined &&
+      !isWithdrawnReply(candidate),
   );
   return item === undefined ? null : yield* readFullText(tools, threadId, item);
 });
