@@ -44,6 +44,8 @@ import {
   resolveProjectFileBackedSetting,
   resolveProjectSettings,
 } from "@t3tools/shared/projectSettings";
+import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
+import { graphemeSegmenter } from "../../../utils/graphemePrefix.ts";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
@@ -546,6 +548,22 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             );
       }
+      if (!replaying && input.group != null) {
+        if (scope.threadGroups !== true)
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message:
+              "Thread groups is off on this machine, so no thread was created. Launch without `group`, or the user can turn it on in its Settings → Labs.",
+          });
+        if (
+          input.group.icon?.kind === "monogram" &&
+          countProjectMonogramGraphemes(input.group.icon.text, graphemeSegmenter()) > 2
+        )
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Group monograms must contain at most two characters.",
+          });
+      }
       const projectSettings =
         replaying || project === undefined
           ? undefined
@@ -667,6 +685,8 @@ const launchesThread = McpToolAccess.startsThreads(
         createdBy: "agent",
         creationSource: "mcp",
         ...(linkOrigin === undefined ? {} : { linkOrigin }),
+        // In `thread.create`, so no client sees the thread outside this group first.
+        ...(input.group == null ? {} : { group: input.group }),
         // Kept only alongside linkOrigin: thread.create drops it otherwise.
         ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
         // A link's word for it, like `delegatedFrom`: nothing else may name a run.
@@ -700,8 +720,8 @@ const launchesThread = McpToolAccess.startsThreads(
       const thread = result.projection.thread;
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
       // A retry leaves the thread's group to the user. One that raced the first call only
-      // shows as resumed.
-      if (caller !== undefined && !replaying && !result.resumed)
+      // shows as resumed. A named `group`, or null, leaves the caller's group alone.
+      if (input.group === undefined && caller !== undefined && !replaying && !result.resumed)
         yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
@@ -746,7 +766,9 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             environmentId,
           );
         // A task or a workflow step there belongs to its run here, not to a group.
+        // A named `group` went with the launch.
         if (
+          input.group !== undefined ||
           caller === undefined ||
           Option.isNone(forwarding) ||
           input.delegatedFrom !== undefined ||

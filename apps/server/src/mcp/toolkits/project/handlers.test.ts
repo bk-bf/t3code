@@ -30,6 +30,7 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
+import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -59,6 +60,8 @@ const clientLaunchHarness = (input: {
   readonly refusedByCeiling?: true;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
+  /** Links a machine and records every call forwarded to it, with Thread groups on here. */
+  readonly forwarded?: Array<{ readonly tool: string; readonly group: unknown }>;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
@@ -133,6 +136,9 @@ const clientLaunchHarness = (input: {
     Effect.map(ThreadManagement.ThreadManagementService, (real) =>
       ThreadManagement.ThreadManagementService.of({
         ...real,
+        ...(input.forwarded === undefined
+          ? {}
+          : { dispatch: () => Effect.succeed({ sequence: 0, storedEvents: [] }) }),
         // A thread exists once a launch started it.
         getThreadShell: (threadId) => {
           if (threadId === input.callerThread?.id) return Effect.succeed(input.callerThread);
@@ -238,8 +244,29 @@ const clientLaunchHarness = (input: {
           ),
         ).pipe(Layer.provide(layerSupport));
 
+  const { forwarded } = input;
+  const layerForwarding =
+    forwarded === undefined
+      ? Layer.empty
+      : Layer.succeed(PeerForwarding.PeerForwarding, {
+          call: (_scope: unknown, tool: { readonly name: string }, _target: unknown, params: {}) =>
+            Effect.sync(() => {
+              forwarded.push({
+                tool: tool.name,
+                group: "group" in params ? params.group : "omitted",
+              });
+              return {
+                threadId: ThreadId.make("thread:there"),
+                projectId,
+                modelSelection,
+                runId: null,
+                status: null,
+              };
+            }),
+        } as unknown as PeerForwarding.PeerForwarding["Service"]);
   const layerDependencies = Layer.mergeAll(
     layerSupport,
+    layerForwarding,
     ProviderRegistryMock.layer(input.providers ?? []),
     layerWrappedThreads,
     layerWrappedLaunch,
@@ -268,6 +295,7 @@ const clientLaunchHarness = (input: {
             }
           : undefined,
       issuedAt: 0,
+      ...(forwarded === undefined ? {} : { threadGroups: true }),
       capabilities: new Set([
         "orchestration" as const,
         ...(input.pullRequests ? ["pull-requests" as const] : []),
@@ -543,6 +571,46 @@ it.effect("a worker launched by a thread starts with that thread's tool override
       yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
 
       expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+    }),
+  ),
+);
+
+it.effect("a launch on a linked machine takes its group along and groups nothing from here", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const forwarded: Array<{ readonly tool: string; readonly group: unknown }> = [];
+      const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+        forwarded,
+        callerThread: {
+          ...liveThreadShell(ThreadId.make("thread:bot"), {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            activeRunId: RunId.make("run:bot"),
+          }),
+          projectId: ProjectId.make("project:client-target"),
+        },
+      });
+      const launch = (extra: { readonly group?: { id: string; name: string } | null }) =>
+        call("t3_thread_launch", {
+          environmentId: EnvironmentId.make("environment:there"),
+          projectId,
+          title: "Worker",
+          modelSelection,
+          ...extra,
+        });
+      const named = { id: "named", name: "Named" };
+
+      yield* launch({ group: named });
+      yield* launch({ group: null });
+      expect(forwarded).toEqual([
+        { tool: "t3_thread_launch", group: named },
+        { tool: "t3_thread_launch", group: null },
+      ]);
+      forwarded.length = 0;
+      yield* launch({});
+      expect(forwarded.map((sent) => sent.tool)).toEqual(["t3_thread_launch", "t3_thread_group"]);
     }),
   ),
 );
