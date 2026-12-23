@@ -388,6 +388,7 @@ export function startThreadNotifications(
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     for (const rawThread of threads) {
+      if (rawThread.lineage.lane !== undefined) continue;
       const sideChat = rawThread.lineage.sideChat === true;
       if (
         !sideChat &&

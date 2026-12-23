@@ -621,6 +621,43 @@ const sideChat = (latestTurn: (typeof thread)["latestTurn"], hasPendingApprovals
   }),
 });
 
+it("stays quiet when a lane finishes", async () => {
+  await using app = setup();
+  const shells = (latestTurn: (typeof thread)["latestTurn"]) => ({
+    status: "live",
+    snapshot: Option.some({
+      threads: [
+        toV2ThreadShell({ ...thread, id: "parent" }),
+        {
+          ...toV2ThreadShell({ ...thread, id: "lane", title: "Lane", latestTurn }),
+          lineage: {
+            rootThreadId: "parent",
+            parentThreadId: "parent",
+            relationshipToParent: "fork",
+            sideChat: true,
+            lane: {
+              status: "collapsed",
+              openedAt: "2026-09-13T07:00:00.000Z",
+              collapsedAt: "2026-09-13T07:00:01.000Z",
+              collapsedThroughRunOrdinal: 1,
+              deliveredThroughRunOrdinal: 0,
+            },
+          },
+        },
+        toV2ThreadShell({ ...thread, id: "other", title: "Other", latestTurn }),
+      ],
+    }),
+  });
+  state.shells.set("one", shells(thread.latestTurn));
+  app.start();
+  state.shells.set(
+    "one",
+    shells({ turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" }),
+  );
+  await vi.waitFor(() => expect(TestNotification.sent).not.toHaveLength(0));
+  expect(TestNotification.sent.map((sent) => sent.options.body)).toEqual(["Other"]);
+});
+
 it("notifies when a side chat finishes", async () => {
   await using app = setup();
   state.shells.set("one", sideChat(thread.latestTurn));
