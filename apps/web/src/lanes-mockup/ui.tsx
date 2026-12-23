@@ -188,16 +188,16 @@ export function LaneLineageRows(props: { readonly threadId: string }) {
   );
 }
 
-const expanded = new Set<string>();
+let expandedLanes: ReadonlySet<string> = new Set();
 const listeners = new Set<() => void>();
-let expandedVersion = 0;
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
 function toggleLane(id: string) {
-  if (!expanded.delete(id)) expanded.add(id);
-  expandedVersion += 1;
+  const next = new Set(expandedLanes);
+  if (!next.delete(id)) next.add(id);
+  expandedLanes = next;
   for (const listener of listeners) listener();
 }
 
@@ -257,11 +257,15 @@ export function arrangeLaneRows<R extends Row>(rows: ReadonlyArray<R>, threadKey
   return ordered;
 }
 
-function LaneHeader(props: { readonly lane: Lane; readonly continued: boolean }) {
+function LaneHeader(props: {
+  readonly lane: Lane;
+  readonly continued: boolean;
+  readonly expanded: boolean;
+}) {
   const { lane } = props;
   const open = useOpenLane();
   const merged = lane.state === "merged";
-  const isExpanded = expanded.has(lane.id);
+  const isExpanded = props.expanded;
   const Icon = merged ? GitMergeIcon : LaneIcon;
   return (
     <button
@@ -279,11 +283,17 @@ function LaneHeader(props: { readonly lane: Lane; readonly continued: boolean })
       />
       <span className="min-w-0 truncate font-medium text-foreground/80">{lane.title}</span>
       <span className="shrink-0 tabular-nums">
-        {merged
-          ? `Merged ${clock(lane.mergedAt!)} · ${lane.messages} messages`
-          : props.continued
-            ? "continued"
-            : `${STATE_LABEL[lane.state]} · ${clock(lane.openedAt)}`}
+        {merged ? (
+          <>
+            Merged {clock(lane.mergedAt!)}
+            <span className="max-sm:hidden"> · {lane.messages} messages</span>
+          </>
+        ) : props.continued
+          ? (
+          "continued"
+        ) : (
+          `${STATE_LABEL[lane.state]} · ${clock(lane.openedAt)}`
+        )}
       </span>
       <span className="flex-1" />
       {merged ? (
@@ -316,17 +326,17 @@ export function LaneRowFrame(props: {
   readonly row: Row & { readonly message?: { readonly id: string; readonly role?: string } };
   readonly children: ReactNode;
 }) {
-  useSyncExternalStore(subscribe, () => expandedVersion);
+  const open = useSyncExternalStore(subscribe, () => expandedLanes);
   const info = rowInfo.get(props.row.id);
   if (!info) return props.children;
   const { lane } = info;
   const merged = lane.state === "merged";
-  const collapsed = merged && !expanded.has(lane.id);
+  const collapsed = merged && !open.has(lane.id);
   const variant = VARIANT.branch;
   if (collapsed && !info.laneStart) return null;
 
   const showHeader = variant === "tag" ? info.laneStart : info.segmentStart;
-  const header = showHeader ? <LaneHeader lane={lane} continued={!info.laneStart} /> : null;
+  const header = showHeader ? <LaneHeader lane={lane} continued={!info.laneStart} expanded={!collapsed} /> : null;
   const body = collapsed ? null : (
     <>
       {props.children}
