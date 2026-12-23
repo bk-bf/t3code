@@ -654,6 +654,8 @@ export interface ProviderAdapterOpenSessionInput {
   readonly promptSuggestions?: Effect.Effect<boolean>;
   /** Labs flag, read live: compact a thread's context beside the turn, where the provider can. */
   readonly backgroundCompaction?: Effect.Effect<boolean>;
+  /** Context for the running turn's agent, up to 9,000 characters a call, until it returns undefined. */
+  readonly takeTurnContext?: () => string | undefined;
   readonly resumeFromSession?: OrchestrationV2ProviderSession;
   readonly initialNativeThreadId?: string;
   /**

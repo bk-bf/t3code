@@ -1,0 +1,414 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import {
+  CommandId,
+  MessageId,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ServerCommand,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as Quiescence from "@t3tools/shared/Quiescence";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import {
+  type CapturedTurn,
+  makeCapturingCodexAdapter,
+} from "../../../testkit/CapturingCodexAdapter.ts";
+import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
+import * as ServerConfig from "../../config.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import * as Orchestrator from "../Orchestrator.ts";
+import * as ProjectionStore from "../ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
+import * as RuntimeLayer from "../runtimeLayer.ts";
+import { claudeTurnContextHooks } from "../Adapters/claudeTurnContextHooks.ts";
+import { LANE_EVENTS_FILE } from "./laneEvents.ts";
+import { LaneHub, makeLaneHub } from "./LaneHub.ts";
+import * as LaneReactor from "./LaneReactor.ts";
+import { laneThreadIdFor } from "./laneRecord.ts";
+
+const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+const mainId = ThreadId.make("thread:lanes-main");
+const origin = { createdBy: "user", creationSource: "web" } as const;
+const decodeLine = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
+const setup = Effect.fn("lanesTest.setup")(function* (lanesEnabled: boolean) {
+  const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+  const holds = new Map<string, Deferred.Deferred<void>>();
+  const replies = new Map<string, string>();
+  const contexts = new Map<ThreadId, () => string | undefined>();
+  const lastLine = (text: string) => text.trim().split("\n").at(-1)!;
+  for (const key of ["build", "first", "second"]) holds.set(key, yield* Deferred.make<void>());
+  const base = makeCapturingCodexAdapter(captured, {
+    modelSelection,
+    response: (turn) => replies.get(lastLine(turn.text)) ?? `Answer to ${lastLine(turn.text)}`,
+    holdTurn: (turn) => {
+      const hold = holds.get(lastLine(turn.text));
+      return hold === undefined ? Effect.void : Deferred.await(hold);
+    },
+  });
+  const adapter = {
+    ...base,
+    openSession: (input) => {
+      if (input.takeTurnContext !== undefined) contexts.set(input.threadId, input.takeTurnContext);
+      return base.openSession(input);
+    },
+  } satisfies ProviderAdapter.ProviderAdapter["Service"];
+  const layerDatabase = SqlitePersistence.layerMemory;
+  const layerSettings = ServerSettings.layerTest({ lanesEnabled });
+  const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "t3-lanes-" });
+  const services = yield* LaneReactor.layer.pipe(
+    Layer.provideMerge(
+      ProviderReplayHarness.layerWithRegistry(
+        { name: "lanes" },
+        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        { databaseLayer: layerDatabase, settings: { lanesEnabled } },
+      ),
+    ),
+    Layer.provideMerge(
+      Layer.mergeAll(ProjectionStore.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
+    ),
+    Layer.provideMerge(Layer.mergeAll(layerDatabase, layerSettings, layerConfig)),
+    Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+    Layer.provideMerge(Layer.sync(LaneHub, makeLaneHub)),
+    Layer.build,
+  );
+  return yield* Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const reactor = yield* LaneReactor.LaneReactor;
+    const files = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { serverTracePath } = yield* ServerConfig.ServerConfig;
+    const reactions = Quiescence.makeController();
+    yield* reactor.start().pipe(Effect.provideService(Quiescence.Quiescence, reactions.tracker));
+
+    const until = (matches: (event: OrchestrationV2DomainEvent) => boolean) =>
+      orchestrator
+        .streamDomainEventsFrom(0)
+        .pipe(Stream.filter(matches), Stream.runHead, Effect.map(Option.getOrThrow));
+    const send = (
+      text: string,
+      options: Partial<
+        Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>
+      > = {},
+    ) =>
+      orchestrator
+        .dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`send:${text}`),
+          threadId: mainId,
+          messageId: MessageId.make(`message:${text}`),
+          text,
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          ...origin,
+          ...options,
+        })
+        .pipe(Effect.tap(() => TestClock.adjust("1 second")));
+    const turnRunning = (threadId: ThreadId) =>
+      until(
+        (event) =>
+          event.type === "provider-turn.updated" &&
+          event.threadId === threadId &&
+          event.payload.status === "running",
+      );
+    const laneWas = (text: string, matches: "collapsed" | "delivered") =>
+      until(
+        (event) =>
+          event.type === "thread.metadata-updated" &&
+          event.threadId === laneThreadIdFor(MessageId.make(`message:${text}`)) &&
+          event.payload.lineage.lane !== undefined &&
+          (matches === "collapsed"
+            ? event.payload.lineage.lane.collapsedThroughRunOrdinal > 0
+            : event.payload.lineage.lane.deliveredThroughRunOrdinal > 0),
+      ).pipe(Effect.andThen(reactions.awaitIdle));
+    const events = Effect.gen(function* () {
+      yield* reactor.drain;
+      const text = yield* files.readFileString(
+        path.join(path.dirname(serverTracePath), LANE_EVENTS_FILE),
+      );
+      return yield* Effect.forEach(text.trim().split("\n"), (line) => decodeLine(line));
+    });
+
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-main"),
+      threadId: mainId,
+      projectId: ProjectId.make("project:lanes"),
+      title: "Main",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      ...origin,
+    });
+    yield* send("build", { dispatchMode: { type: "start_immediately" } });
+    yield* turnRunning(mainId);
+    return {
+      orchestrator,
+      projections,
+      captured,
+      replies,
+      until,
+      send,
+      turnRunning,
+      laneWas,
+      events,
+      release: (key: string) =>
+        TestClock.adjust("1 second").pipe(
+          Effect.andThen(Deferred.succeed(holds.get(key)!, undefined)),
+        ),
+      takeContext: (threadId: ThreadId) => contexts.get(threadId)?.(),
+      main: projections.getThreadProjection(mainId),
+      lane: (text: string) => laneThreadIdFor(MessageId.make(`message:${text}`)),
+    };
+  }).pipe(Effect.provide(services));
+});
+
+const takeAll = (take: () => string | undefined) => {
+  const parts: Array<string> = [];
+  for (let part = take(); part !== undefined; part = take()) parts.push(part);
+  return parts;
+};
+
+const named = (events: ReadonlyArray<Record<string, unknown>>, laneThreadId: ThreadId) =>
+  events.filter((event) => event.laneThreadId === laneThreadId).map((event) => event.event);
+
+it.effect("two lanes answer a busy agent and collapse into its running turn", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    const longAnswer = `The codeword is heron. ${"x".repeat(20_000)} end of the answer`;
+    test.replies.set("second", longAnswer);
+    const first = test.lane("first");
+    const second = test.lane("second");
+
+    yield* test.send("first");
+    yield* test.send("second", { deliveryIntent: "auto" });
+    yield* test.turnRunning(first);
+    yield* test.turnRunning(second);
+    const busy = yield* test.main;
+    assert.deepEqual(
+      busy.runs.map((run) => run.status),
+      ["running"],
+    );
+    assert.isUndefined(test.takeContext(mainId));
+
+    yield* test.release("second");
+    yield* test.laneWas("second", "collapsed");
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+    const queued = yield* test.events;
+    assert.equal(queued.filter((event) => event.event === "collapse_queued").length, 2);
+    const parts = takeAll(() => test.takeContext(mainId));
+    assert.isTrue(parts.every((part) => part.length <= 9_000));
+    const merged = parts.map((part) => part.replace(/^\[Merged lane .*\]\n/, "")).join("");
+    assert.include(merged, longAnswer);
+    assert.include(merged, "Answer to first");
+    assert.include(merged, "User: second");
+    yield* test.laneWas("first", "delivered");
+    yield* test.laneWas("second", "delivered");
+    assert.isUndefined(test.takeContext(mainId));
+
+    const after = yield* test.main;
+    assert.deepEqual(
+      after.runs.map((run) => run.status),
+      ["running"],
+    );
+    assert.deepEqual(
+      after.turnItems
+        .filter((item) => item.lane !== undefined)
+        .toSorted((left, right) => left.ordinal - right.ordinal)
+        .map((item) => [
+          item.type,
+          item.lane?.threadId,
+          item.type === "user_message" || item.type === "assistant_message" ? item.text : "",
+        ]),
+      [
+        ["user_message", first, "first"],
+        ["user_message", second, "second"],
+        ["assistant_message", second, longAnswer],
+        ["assistant_message", first, "Answer to first"],
+      ],
+    );
+    const shell = yield* test.projections.getThreadShell(first);
+    assert.equal(shell?.lineage.parentThreadId, mainId);
+    assert.equal(shell?.lineage.lane?.status, "collapsed");
+
+    const events = yield* test.events;
+    for (const lane of [first, second]) {
+      assert.deepEqual(named(events, lane).toSorted(), [
+        "collapse_delivered",
+        "collapse_queued",
+        "finished",
+        "first_output",
+        "opened",
+        "rerouted",
+      ]);
+    }
+    assert.isTrue(events.every((event) => event.v === 1 && typeof event.time === "string"));
+    assert.notInclude(JSON.stringify(events), "heron");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a lane that ends after the agent waits for its next message and starts no turn", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    yield* test.send("first");
+    yield* test.release("build");
+    yield* test.until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.threadId === mainId &&
+        event.payload.status === "completed",
+    );
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+    yield* test.events;
+    assert.equal((yield* test.main).runs.length, 1);
+
+    yield* test.send("next");
+    yield* test.laneWas("first", "delivered");
+    const turn = (yield* Ref.get(test.captured)).findLast((entry) => entry.threadId === mainId);
+    assert.include(turn?.text, "Answer to first");
+    assert.isTrue(turn?.text.endsWith("next"));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("with lanes off a message waits in the queue as before", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(false);
+    yield* test.send("first");
+    assert.deepEqual(
+      (yield* test.main).runs.map((run) => run.status),
+      ["running", "queued"],
+    );
+    assert.isNull(yield* test.projections.findThread(test.lane("first")));
+    const refused = yield* test.orchestrator
+      .dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("lane-while-off"),
+        sourceThreadId: mainId,
+        targetThreadId: ThreadId.make("thread:lane-while-off"),
+        sourcePoint: { type: "latest_stable" },
+        sideChat: true,
+        lane: true,
+        ...origin,
+      })
+      .pipe(Effect.flip);
+    assert.equal(refused._tag, "OrchestratorDispatchError");
+    yield* test.release("build");
+    yield* test.release("first");
+    yield* test.until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.payload.ordinal === 2 &&
+        event.payload.status === "completed",
+    );
+    assert.isUndefined(test.takeContext(mainId));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a stopped lane stays open and reports the failure until it is merged by hand", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    yield* test.send("first");
+    const lane = test.lane("first");
+    yield* test.turnRunning(lane);
+    yield* test.orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("stop-lane"),
+      threadId: lane,
+    });
+    yield* test.until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.threadId === lane &&
+        event.payload.status === "interrupted",
+    );
+    yield* test.orchestrator.dispatch({
+      type: "thread.merge_back",
+      commandId: CommandId.make("merge-lane"),
+      sourceThreadId: lane,
+      targetThreadId: mainId,
+      sourcePoint: { type: "latest_stable" },
+      ...origin,
+    });
+    yield* test.laneWas("first", "collapsed");
+    yield* test.events;
+    assert.deepInclude(
+      (yield* test.events).find((event) => event.event === "failed"),
+      { stage: "run", reason: "interrupted", laneThreadId: lane, mainThreadId: mainId },
+    );
+  }).pipe(Effect.scoped),
+);
+
+it.effect("Claude gets a merge after its own tool calls, not after a subagent's", () =>
+  Effect.gen(function* () {
+    const parts = ["part one", "part two"];
+    const [hook] = claudeTurnContextHooks(() => parts.shift())!;
+    const call = (agentId?: string) =>
+      Effect.promise(async () =>
+        hook!(
+          {
+            hook_event_name: "PostToolUseFailure",
+            session_id: "session",
+            transcript_path: "/transcript",
+            cwd: "/",
+            tool_name: "Bash",
+            tool_input: {},
+            tool_use_id: "tool",
+            error: "exit 1",
+            ...(agentId === undefined ? {} : { agent_id: agentId }),
+          },
+          "tool",
+          { signal: new AbortController().signal },
+        ),
+      );
+    assert.deepEqual(yield* call("subagent"), {});
+    assert.deepEqual(yield* call(), {
+      hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: "part one" },
+    });
+    yield* call();
+    assert.deepEqual(yield* call(), {});
+  }),
+);
+
+it.effect("a message whose lane cannot open is queued instead", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    yield* test.orchestrator.dispatch({
+      type: "thread.visit",
+      commandId: CommandId.make("send:first:lane"),
+      threadId: mainId,
+      visitedAt: "1970-01-01T00:00:09.000Z",
+    });
+    yield* test.send("first");
+    assert.deepEqual(
+      (yield* test.main).runs.map((run) => run.status),
+      ["running", "queued"],
+    );
+    assert.deepInclude(
+      (yield* test.events).find((event) => event.event === "failed"),
+      { stage: "open", mainThreadId: mainId },
+    );
+  }).pipe(Effect.scoped),
+);

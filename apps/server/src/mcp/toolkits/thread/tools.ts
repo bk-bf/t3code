@@ -107,6 +107,23 @@ const ThreadGroupTool = Tool.make("t3_thread_group", {
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileThreadGroupsOff);
 
+const LaneOpenTool = Tool.make("t3_lane_open", {
+  description:
+    "Open a lane: a side chat of this thread with your memory that works on `message` while you carry on. It must not edit files. When it ends, all of it joins your memory at your next step or turn; it starts no turn. To wait for it, use `t3_thread_wait` with the returned `threadId`.",
+  parameters: Schema.Struct({
+    message: TrimmedNonEmptyString,
+    title: Schema.optional(TrimmedNonEmptyString),
+  }),
+  success: Schema.Struct({ threadId: ThreadId, link: Schema.String }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: commandTool.dependencies,
+})
+  .annotate(Tool.Title, "Open a lane")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLanesOff);
+
 const queueEntry = Schema.Struct({
   queuedRunId: RunId,
   text: Schema.String,
@@ -296,6 +313,7 @@ export const ThreadToolkit = Toolkit.make(
   ThreadTransferTool,
   ThreadOrganizeTool,
   ThreadGroupTool,
+  LaneOpenTool,
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,
