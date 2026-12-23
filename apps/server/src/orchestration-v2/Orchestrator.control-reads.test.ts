@@ -3593,7 +3593,10 @@ it.effect(
         ),
       ),
     );
-    return Effect.gen(function* () {
+    // The layer's hourly PR cache prune sleeps on the test clock, which warns after a real
+    // second. Adjusting before the layer builds turns that advisory off.
+    const silenceTestClockAdvisory = TestClock.adjust(0);
+    const test = Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
@@ -3683,5 +3686,6 @@ it.effect(
       assert.equal(markerReads, 2);
       assert.deepEqual(warnings, []);
     }).pipe(Effect.provide(layer));
+    return Effect.andThen(silenceTestClockAdvisory, test);
   },
 );
