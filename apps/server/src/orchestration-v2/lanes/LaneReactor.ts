@@ -6,6 +6,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
   type RunId,
+  MessageId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -15,9 +16,11 @@ import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -29,15 +32,17 @@ import * as Orchestrator from "../Orchestrator.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import { LaneHub } from "./LaneHub.ts";
 import {
+  isAgentStep,
   type LaneEvent,
   laneFailureReason,
   type LaneFailureStage,
   makeLaneEventLog,
+  SLOW_LANE_STEP_MS,
 } from "./laneEvents.ts";
-import { isRoutedLaneMessage } from "./laneRecord.ts";
+import { isRoutedLaneMessage, LANE_PREFIX } from "./laneRecord.ts";
 import { LIVE_RUN_STATUSES } from "./LaneRouter.ts";
-import { makeLanesOffWatch } from "./lanesOffWatch.ts";
 import { LANE_MERGE_ITEM_TYPES, laneMergeText } from "./laneText.ts";
+import { makeMainChatWatch } from "./mainChatWatch.ts";
 
 type LaneMessage = Extract<
   OrchestrationV2TurnItem,
@@ -49,15 +54,21 @@ const isLaneMessage = (item: OrchestrationV2TurnItem): item is LaneMessage =>
 
 const ms = DateTime.toEpochMillis;
 
+const ALIVE_INTERVAL = Duration.minutes(5);
+
 const isDone = (item: LaneMessage) =>
   item.type === "user_message"
     ? item.status !== "pending" && item.status !== "cancelled"
     : !item.streaming && item.text.trim() !== "" && item.status !== "running";
 
+const doneAtMs = (item: LaneMessage) => ms(item.completedAt ?? item.updatedAt);
+
 const inTimeOrder = (items: ReadonlyArray<OrchestrationV2TurnItem>) => {
   const times = items.flatMap((item) => (item.startedAt === null ? [] : [ms(item.startedAt)]));
   return times.every((time, index) => index === 0 || times[index - 1]! <= time);
 };
+
+const copyIdOf = (item: LaneMessage) => TurnItemId.make(`lane-copy:${item.id}`);
 
 const sumTokens = (
   turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
@@ -77,7 +88,7 @@ const parentCopy = (input: {
   const { item, run } = input;
   const shared = {
     lane: { threadId: item.threadId },
-    id: TurnItemId.make(`lane-copy:${item.id}`),
+    id: copyIdOf(item),
     threadId: input.parentThreadId,
     runId: run.id,
     nodeId: run.rootNodeId,
@@ -141,6 +152,10 @@ const make = Effect.gen(function* () {
   const mirrored = new Set<TurnItemId>();
   const answeredRuns = new Set<RunId>();
   const endedRuns = new Set<RunId>();
+  const startedRuns = new Set<RunId>();
+  const steppedRuns = new Set<RunId>();
+  const held = new Set<string>();
+  const slowestCopyMs = new Map<ThreadId, number>();
 
   const ids = (
     lane: Pick<OrchestrationV2AppThread, "id" | "lineage" | "modelSelection">,
@@ -208,9 +223,54 @@ const make = Effect.gen(function* () {
             },
           ],
         });
+        const lateMs = ms(yield* DateTime.now) - doneAtMs(item);
+        slowestCopyMs.set(laneThreadId, Math.max(slowestCopyMs.get(laneThreadId) ?? 0, lateMs));
       }
       mirrored.add(item.id);
     }
+  });
+
+  /** What the merged text and the main chat lack of the lane, read back from what was stored. */
+  const checkMerge = Effect.fn("LaneReactor.checkMerge")(function* (input: {
+    readonly laneThreadId: ThreadId;
+    readonly parentThreadId: ThreadId;
+    readonly runIds: ReadonlyArray<RunId>;
+    readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly text: string;
+  }) {
+    const { messages } = yield* projections.getThreadRecords(input.laneThreadId, ["messages"], {
+      messageRunIds: input.runIds,
+      messageRoles: ["user", "assistant"],
+    });
+    const ordinals: Array<number> = [];
+    let uncopiedMessageCount = 0;
+    const done = input.items
+      .filter(isLaneMessage)
+      .filter(isDone)
+      .toSorted((left, right) => doneAtMs(left) - doneAtMs(right));
+    for (const item of done) {
+      const row = yield* projections.getTurnItem({
+        threadId: input.parentThreadId,
+        itemId: isRoutedLaneMessage(item.messageId)
+          ? idAllocator.derive.userTurnItem({
+              messageId: MessageId.make(item.messageId.slice(LANE_PREFIX.length)),
+            })
+          : copyIdOf(item),
+      });
+      if (row === null) uncopiedMessageCount++;
+      else ordinals.push(row.ordinal);
+    }
+    return {
+      missingMessageCount: messages.filter(
+        (message) =>
+          message.notification === undefined &&
+          message.text.trim() !== "" &&
+          !input.text.includes(message.text),
+      ).length,
+      uncopiedMessageCount,
+      copiesInOrder: ordinals.every((ordinal, at) => at === 0 || ordinals[at - 1]! < ordinal),
+      slowestCopyMs: slowestCopyMs.get(input.laneThreadId) ?? 0,
+    };
   });
 
   const queueMerge = Effect.fn("LaneReactor.queueMerge")(function* (
@@ -255,7 +315,15 @@ const make = Effect.gen(function* () {
         characters: text.length,
         finishToQueuedMs: Math.max(0, now - finishedAtMs),
         inTimeOrder: inTimeOrder(items),
+        ...(yield* checkMerge({
+          laneThreadId: lane.id,
+          parentThreadId,
+          runIds: merged.map((run) => run.id),
+          items,
+          text,
+        })),
       });
+      slowestCopyMs.delete(lane.id);
     }
   });
 
@@ -340,12 +408,18 @@ const make = Effect.gen(function* () {
     }
     if (latest.ordinal <= record.collapsedThroughRunOrdinal) return;
     yield* reportEnd(lane, latest);
-    if (
-      latest.status !== "completed" ||
-      records.runtimeRequests.some((request) => request.status === "pending") ||
-      ((yield* projections.getThreadShell(laneThreadId))?.pendingBackgroundTasks?.length ?? 0) > 0
-    )
+    if (latest.status !== "completed") return;
+    const waitingFor = records.runtimeRequests.some((request) => request.status === "pending")
+      ? "request"
+      : ((yield* projections.getThreadShell(laneThreadId))?.pendingBackgroundTasks?.length ?? 0) > 0
+        ? "background_work"
+        : null;
+    if (waitingFor !== null) {
+      const key = `${latest.id}:${waitingFor}`;
+      if (!held.has(key)) hub.record({ ...ids(lane, latest), event: "collapse_held", waitingFor });
+      held.add(key);
       return;
+    }
     yield* engine.dispatch({
       type: "thread.lane.update",
       commandId: CommandId.make(`server:lane-collapse:${latest.id}`),
@@ -357,7 +431,40 @@ const make = Effect.gen(function* () {
   });
 
   const syncLane = (laneThreadId: ThreadId) =>
-    sync(laneThreadId).pipe(Effect.catchCause(failed(laneThreadId, "collapse")));
+    sync(laneThreadId).pipe(
+      Effect.catchCause(failed(laneThreadId, "collapse")),
+      Effect.timed,
+      Effect.map(([duration]) => {
+        const durationMs = Math.round(Duration.toMillis(duration));
+        if (durationMs < SLOW_LANE_STEP_MS) return;
+        const mainThreadId = parentOfLane.get(laneThreadId) ?? null;
+        hub.record({ event: "slow_step", laneThreadId, mainThreadId, step: "sync", durationMs });
+      }),
+    );
+
+  const reportRunStarted = Effect.fn("LaneReactor.reportRunStarted")(function* (
+    run: OrchestrationV2Run,
+  ) {
+    if ((run.status !== "starting" && run.status !== "running") || startedRuns.has(run.id)) return;
+    startedRuns.add(run.id);
+    const lane = yield* projections.getThread(run.threadId);
+    hub.record({ ...ids(lane, run), event: "lane_run_started" });
+  });
+
+  const reportFirstStep = Effect.fn("LaneReactor.reportFirstStep")(function* (
+    item: OrchestrationV2TurnItem,
+  ) {
+    if (item.runId === null || !isAgentStep(item.type) || steppedRuns.has(item.runId)) return;
+    steppedRuns.add(item.runId);
+    const run = yield* projections.getRun(item.threadId, item.runId);
+    if (run === undefined) return;
+    hub.record({
+      ...ids(yield* projections.getThread(item.threadId), run),
+      event: "first_step",
+      step: item.type,
+      messageToFirstStepMs: Math.max(0, ms(yield* DateTime.now) - ms(run.requestedAt)),
+    });
+  });
 
   const reportFirstOutput = Effect.fn("LaneReactor.reportFirstOutput")(function* (
     laneThreadId: ThreadId,
@@ -399,6 +506,7 @@ const make = Effect.gen(function* () {
       switch (event.type) {
         case "turn-item.updated": {
           const item = event.payload;
+          yield* reportFirstStep(item);
           if (!isLaneMessage(item)) return;
           if (item.type === "assistant_message" && item.runId !== null && item.text.trim() !== "") {
             yield* reportFirstOutput(event.threadId, item.runId);
@@ -408,7 +516,10 @@ const make = Effect.gen(function* () {
         case "thread.deleted":
           parentOfLane.delete(event.threadId);
           return;
+        case "run.created":
         case "run.updated":
+          yield* reportRunStarted(event.payload);
+          return yield* syncLane(event.threadId);
         case "runtime-request.updated":
         case "provider-thread.updated":
         case "thread.metadata-updated":
@@ -436,11 +547,14 @@ const make = Effect.gen(function* () {
         outputs,
         Effect.flatMap(DateTime.now, (now) => write(now, event)),
       );
+    yield* Effect.addFinalizer(() =>
+      Effect.flatMap(DateTime.now, (now) => write(now, { event: "server_stopped" })),
+    );
     yield* Effect.acquireRelease(
       Effect.sync(() =>
         hub.attach({
           event: record,
-          delivered: (merge, route, parts) => {
+          delivered: (merge, route, handed) => {
             Queue.offerUnsafe(
               outputs,
               Effect.gen(function* () {
@@ -452,7 +566,7 @@ const make = Effect.gen(function* () {
                   mainThreadId: merge.parentThreadId,
                   throughRunOrdinal: merge.throughRunOrdinal,
                   messageCount: merge.messageCount,
-                  parts,
+                  ...handed,
                   route,
                   finishToDeliveredMs: Math.max(0, ms(now) - merge.finishedAtMs),
                   queuedToDeliveredMs: Math.max(0, ms(now) - merge.queuedAtMs),
@@ -467,7 +581,6 @@ const make = Effect.gen(function* () {
     yield* Effect.forkScoped(Effect.forever(Effect.flatten(Queue.take(outputs))));
 
     const reactions = yield* KeyedLock.makeRunner<ThreadId>();
-    const lanesOff = makeLanesOffWatch(hub.record);
     const findLanes = sql<{ readonly lane_id: ThreadId; readonly parent_id: ThreadId }>`
       SELECT thread_id AS lane_id, json_extract(payload_json, '$.lineage.parentThreadId') AS parent_id
       FROM orchestration_v2_projection_threads
@@ -479,9 +592,29 @@ const make = Effect.gen(function* () {
         const enabled = Effect.map(settings.getSettings, ({ lanesEnabled }) => lanesEnabled).pipe(
           Effect.orElseSucceed(() => true),
         );
+        const mainChats = makeMainChatWatch({
+          hub,
+          lanesEnabled: enabled,
+          isLane: (threadId) => parentOfLane.has(threadId),
+          getRunMessage: projections.getRunMessage,
+        });
+        const recordState = (event: "server_started" | "alive") =>
+          Effect.map(enabled, (lanesEnabled) =>
+            hub.record({
+              event,
+              lanesEnabled,
+              lanes: parentOfLane.size,
+              mergesQueued: hub.size(),
+            }),
+          );
         const sequence = yield* eventSink.latestSequence();
-        for (const row of yield* findLanes) {
-          parentOfLane.set(row.lane_id, row.parent_id);
+        const lanes = yield* findLanes;
+        for (const row of lanes) parentOfLane.set(row.lane_id, row.parent_id);
+        yield* recordState("server_started");
+        yield* Effect.forkScoped(
+          recordState("alive").pipe(Effect.schedule(Schedule.spaced(ALIVE_INTERVAL))),
+        );
+        for (const row of lanes) {
           yield* reactions.run(row.parent_id, syncLane(row.lane_id));
         }
         yield* Stream.runForEach(engine.streamDomainEventsFrom(sequence), (event) => {
@@ -493,7 +626,7 @@ const make = Effect.gen(function* () {
           if (event.type === "thread.created" && parentThreadId !== null)
             parentOfLane.set(event.threadId, parentThreadId);
           return parentThreadId === null
-            ? lanesOff.observe(event, enabled)
+            ? mainChats.observe(event)
             : reactions.run(parentThreadId, handle(event));
         });
       }).pipe(
