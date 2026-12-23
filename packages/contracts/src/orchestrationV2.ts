@@ -254,6 +254,20 @@ export const OrchestrationV2ProviderRef = Schema.Struct({
 });
 export type OrchestrationV2ProviderRef = typeof OrchestrationV2ProviderRef.Type;
 
+/**
+ * Beta: a side chat that answers for a busy thread and merges back into it. The run ordinals are
+ * the lane's own; 0 means none.
+ */
+export const OrchestrationV2ThreadLane = Schema.Struct({
+  status: Schema.Literals(["open", "collapsed"]),
+  openedAt: IsoDateTime,
+  collapsedAt: Schema.NullOr(IsoDateTime),
+  collapsedThroughRunOrdinal: NonNegativeInt,
+  /** Up to here the parent's agent has the lane in its memory. */
+  deliveredThroughRunOrdinal: NonNegativeInt,
+});
+export type OrchestrationV2ThreadLane = typeof OrchestrationV2ThreadLane.Type;
+
 export const OrchestrationV2AppThreadLineage = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
@@ -261,6 +275,7 @@ export const OrchestrationV2AppThreadLineage = Schema.Struct({
   sideChat: Schema.optional(Schema.Boolean),
   /** On a regular fork of a side chat, the thread that supplied the side chat's context. */
   sideChatContextThreadId: Schema.optional(ThreadId),
+  lane: Schema.optional(OrchestrationV2ThreadLane),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
   workflowStep: Schema.optional(Schema.Boolean),
 });
@@ -2097,6 +2112,8 @@ export type OrchestrationV2ModelSwitch = typeof OrchestrationV2ModelSwitch.Type;
 const AssistantMessagePhase = Schema.Literals(["commentary", "partial_answer", "final_answer"]);
 
 const OrchestrationV2TurnItemBaseFields = {
+  /** The lane this message was written in; the row is the parent chat's copy. */
+  lane: Schema.optional(Schema.Struct({ threadId: ThreadId })),
   /** Wire-only cursor for collapsed work; persisted items keep their complete history. */
   deferredWork: Schema.optionalKey(
     Schema.Struct({
@@ -4153,6 +4170,8 @@ export const OrchestrationV2Command = Schema.Union([
     sourcePoint: OrchestrationV2ThreadForkSourcePoint,
     title: Schema.optional(TrimmedNonEmptyString),
     sideChat: Schema.optional(Schema.Boolean),
+    /** With `sideChat`: a lane, refused while `lanesEnabled` is off. */
+    lane: Schema.optional(Schema.Literal(true)),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
@@ -4425,6 +4444,18 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     requestId: RuntimeRequestId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.lane.update"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    change: Schema.Union([
+      Schema.Struct({ type: Schema.Literal("open") }),
+      Schema.Struct({
+        type: Schema.Literals(["collapse", "delivered"]),
+        throughRunOrdinal: NonNegativeInt,
+      }),
+    ]),
   }),
   /** The provider did not confirm a Stop of this turn in time. */
   Schema.Struct({

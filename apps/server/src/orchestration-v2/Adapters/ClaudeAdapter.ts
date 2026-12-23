@@ -11,6 +11,8 @@ import {
   offerablePromptSuggestion,
 } from "@t3tools/provider-core/server/promptSuggestion";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
+import { claudeTurnContextHooks } from "./claudeTurnContextHooks.ts";
+import { LANE_INSTRUCTIONS } from "../lanes/laneText.ts";
 import {
   commandDescription,
   dynamicToolTitle,
@@ -3046,6 +3048,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
+  readonly afterToolHooks?: ReadonlyArray<HookCallback> | undefined;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -3223,10 +3226,14 @@ export function makeClaudeQueryOptions(input: {
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
+        ...(input.afterToolHooks === undefined ? [] : [LANE_INSTRUCTIONS]),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions || browserInstructions || input.onStop !== undefined
+    ...(deviceInstructions ||
+    browserInstructions ||
+    input.onStop !== undefined ||
+    input.afterToolHooks !== undefined
       ? {
           hooks: {
             ...(deviceInstructions || browserInstructions
@@ -3248,6 +3255,12 @@ export function makeClaudeQueryOptions(input: {
                 }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
+            ...(input.afterToolHooks === undefined
+              ? {}
+              : {
+                  PostToolUse: [{ hooks: [...input.afterToolHooks] }],
+                  PostToolUseFailure: [{ hooks: [...input.afterToolHooks] }],
+                }),
           },
         }
       : {}),
@@ -16918,6 +16931,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             onUserDialog,
             onElicitation,
             onStop,
+            afterToolHooks: claudeTurnContextHooks(input.takeTurnContext),
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),

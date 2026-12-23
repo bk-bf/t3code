@@ -741,7 +741,10 @@ const make = Effect.gen(function* () {
       run ??= read.recentRuns.find((candidate) => candidate.runId === runId);
       reply =
         read.items.findLast(
-          (item) => item.type === "assistant_message" && (runId === null || item.runId === runId),
+          (item) =>
+            item.type === "assistant_message" &&
+            item.laneThreadId === undefined &&
+            (runId === null || item.runId === runId),
         ) ?? reply;
       if (failed) {
         error =
@@ -762,7 +765,10 @@ const make = Effect.gen(function* () {
             afterPosition: tailPosition,
           });
           const tailReply = tail.items.findLast(
-            (item) => item.type === "assistant_message" && (runId === null || item.runId === runId),
+            (item) =>
+              item.type === "assistant_message" &&
+              item.laneThreadId === undefined &&
+              (runId === null || item.runId === runId),
           );
           if (!tail.hasMore && tailReply !== undefined) {
             reply = tailReply;

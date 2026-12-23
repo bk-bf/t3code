@@ -132,6 +132,9 @@ import {
   type PullRequestWatchWake,
 } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
+import { LaneHub } from "./lanes/LaneHub.ts";
+import { changeLane } from "./lanes/laneRecord.ts";
+import { laneParentRow, makeLaneRouter, RoutedLaneMessage } from "./lanes/LaneRouter.ts";
 import { BACKGROUND_WORK_REFUSALS, userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { ServerActivation, withoutParentSpan } from "../serverActivation.ts";
@@ -888,6 +891,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "checkpoint.rollback.fail":
     case "thread.background-work.settle":
     case "thread.interrupt.unresponsive":
+    case "thread.lane.update":
     case "thread.stop":
     case "thread.handoff.update":
     case "thread.link-origin.adopt":
@@ -7506,6 +7510,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
+    if (
+      command.lane === true &&
+      (command.sideChat !== true ||
+        !(yield* serverSettings.getSettings.pipe(Effect.orDie)).lanesEnabled)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause:
+          command.sideChat === true
+            ? "Lanes are off on this machine. The user can turn them on in its Settings → Labs."
+            : "A lane is a side chat; fork it with `sideChat`.",
+      });
+    }
     // A side chat may open during the parent's first turn; it starts from a digest instead.
     if (
       sourceRun === null &&
@@ -7564,6 +7582,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         targetThreadId: command.targetThreadId,
         ...(command.title === undefined ? {} : { title: command.title }),
         ...(command.sideChat ? { sideChat: true } : {}),
+        ...(command.lane ? { lane: true } : {}),
         ...(group === undefined ? {} : { group }),
         createdBy: command.createdBy,
         creationSource: command.creationSource,
@@ -9133,6 +9152,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: thread,
       });
       projection = applyToProjection(projection, event);
+    }
+    const routed = yield* RoutedLaneMessage;
+    if (routed?.messageId === command.messageId) {
+      const now = yield* DateTime.now;
+      const run = projection.runs.find(isActiveRun) ?? latestExecutedRun(projection.runs);
+      const { message, item } = laneParentRow({
+        command,
+        laneThreadId: routed.laneThreadId,
+        run: run ?? undefined,
+        itemId: idAllocator.derive.userTurnItem({ messageId: command.messageId }),
+        ordinal: yield* nextTurnItemOrdinal(projection),
+        now,
+      });
+      const place = {
+        threadId: command.threadId,
+        ...(message.runId === null ? {} : { runId: message.runId }),
+        ...(message.nodeId === null ? {} : { nodeId: message.nodeId }),
+        occurredAt: now,
+      };
+      yield* emit(events, command)({ type: "message.updated", ...place, payload: message });
+      yield* emit(events, command)({ type: "turn-item.updated", ...place, payload: item });
+      return;
     }
     const userMessages = projection.messages.filter((message) => message.role === "user");
     // The recent runs can hold only a `/compact` while an older prompt
@@ -11032,7 +11073,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const sideChatDigest =
       !sideChatFork || sourceProjection === null
         ? []
-        : yield* readSideChatDigest(projectionStore, sourceProjection, sideChatParentRunIds).pipe(
+        : yield* readSideChatDigest(
+            projectionStore,
+            sourceProjection,
+            sideChatParentRunIds,
+            projection.thread.lineage.lane !== undefined,
+          ).pipe(
             Effect.mapError(
               (cause) =>
                 new OrchestratorProjectionError({ threadId: sourceProjection.thread.id, cause }),
@@ -11060,6 +11106,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ...sideChatInheritedItems.flatMap((item) => ("unread" in item ? [] : [item])),
                 ...sideChatDigest.map(({ line }) => line),
               ],
+              lane: projection.thread.lineage.lane !== undefined,
               createdAt: now,
             })
             .pipe(mapDispatchError(command));
@@ -16351,6 +16398,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     yield* closePendingLinkRequests({ ...input, threadId: thread.id });
   });
 
+  const dispatchLaneUpdate = Effect.fn("Orchestrator.dispatchLaneUpdate")(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "thread.lane.update" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const thread = yield* findThread(command.threadId);
+    const now = yield* DateTime.now;
+    const lane =
+      thread?.lineage.lane === undefined || thread.deletedAt !== null
+        ? undefined
+        : changeLane(thread.lineage.lane, command.change, now);
+    if (thread === null || lane === undefined) return;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: thread.id,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: { ...thread, lineage: { ...thread.lineage, lane } },
+    });
+  });
+
   const dispatchInterruptUnresponsive = Effect.fn("Orchestrator.dispatchInterruptUnresponsive")(
     function* (
       command: Extract<
@@ -19769,6 +19839,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.interrupt.unresponsive":
         yield* dispatchInterruptUnresponsive(command, events);
         break;
+      case "thread.lane.update":
+        yield* dispatchLaneUpdate(command, events);
+        break;
       case "thread.fork":
         yield* dispatchThreadFork(command, events);
         break;
@@ -20007,6 +20080,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // Stopping an unlinked or already-stopped watch, or repeating an active watch, changes nothing.
           command.type === "thread.pull-request.watch" ||
           command.type === "thread.interrupt.unresponsive" ||
+          command.type === "thread.lane.update" ||
           command.type === "thread.stop" ||
           (command.type === "run.interrupt" && command.allowAlreadySettled === true) ||
           command.type === "subagent.stop" ||
@@ -20393,7 +20467,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
 
   // dispatchCommandWithReceipt owns the dispatch span; this wrapper selects the thread locks.
-  const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
+  const dispatchUnrouted = Effect.fnUntraced(function* (command: DispatchCommand) {
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
     // outside the locks its commit takes, so a fork right after a turn starts from that turn.
     if (
@@ -20463,6 +20537,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return yield* command.type === "runtime-request.respond"
       ? withSubagentParentLock(command.threadId, dispatch)
       : dispatch;
+  });
+
+  const laneRouter = makeLaneRouter({
+    hub: yield* LaneHub,
+    projections: projectionStore,
+    lanesEnabled: serverSettings.getSettings.pipe(
+      Effect.map((settings) => settings.lanesEnabled),
+      Effect.orElseSucceed(() => false),
+    ),
+    hasReceipt: (commandId) =>
+      commandReceipts.getByCommandId(commandId).pipe(Effect.map(Option.isSome)),
+    dispatch: dispatchUnrouted,
+  });
+  const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
+    if (command.type === "thread.merge_back") {
+      const collapse = yield* laneRouter.collapseInstead(command).pipe(mapDispatchError(command));
+      return yield* dispatchUnrouted(collapse ?? command);
+    }
+    const laneThreadId =
+      command.type === "message.dispatch" ? yield* laneRouter.route(command) : undefined;
+    if (command.type !== "message.dispatch" || laneThreadId === undefined)
+      return yield* dispatchUnrouted(command);
+    return yield* dispatchUnrouted(command).pipe(
+      Effect.provideService(RoutedLaneMessage, { messageId: command.messageId, laneThreadId }),
+      Effect.tapCause(laneRouter.recordFailed(command, laneThreadId)),
+    );
   });
 
   const interruptRunFollowingRestart: OrchestratorV2Shape["interruptRunFollowingRestart"] =

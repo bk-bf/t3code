@@ -117,6 +117,7 @@ import {
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { LaneHub, type LaneTake } from "./lanes/LaneHub.ts";
 import {
   isRestartNoteContinuation,
   pendingRestartCancelledBackgroundWork,
@@ -513,6 +514,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const laneHub = yield* LaneHub;
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -3154,6 +3156,7 @@ export const layer: Layer.Layer<
         pendingAttachments(retryHandoff).length > 0 ||
         sideChatHandoffForThread(loadedProviderThread) !== undefined ||
         turnContext !== "" ||
+        laneHub.has(projection.thread.id) ||
         noteContinuation;
       // Pending context turns the resume into a prompted turn, which needs no native resume.
       if (
@@ -3400,6 +3403,7 @@ export const layer: Layer.Layer<
       });
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
+      let laneMerges: LaneTake | undefined;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       // A turn recovered in a fresh native session delivers to that session instead.
       let deliveryTarget = {
@@ -3465,7 +3469,15 @@ export const layer: Layer.Layer<
             ),
             ...(pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, turnContext]
+          laneMerges =
+            compact || slashCommand
+              ? undefined
+              : laneHub.takeAll(
+                  projection.thread.id,
+                  run.freshContext === true ? "fresh_context" : "turn_start",
+                );
+          const laneContext = run.freshContext === true ? "" : (laneMerges?.text ?? "");
+          const context = [delivery.context, sideChatContext, laneContext, turnContext]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -3535,6 +3547,7 @@ export const layer: Layer.Layer<
                   ...(delivery.inlineHandoffs.length === 0 ? {} : { onPromptOffer }),
                 });
           yield* operation.pipe(
+            Effect.tapCause(() => Effect.sync(() => laneMerges?.restore())),
             // Clear pending handoff markers for refused prompts so the next turn retains the native session.
             Effect.tapError((error) =>
               refusedBeforePrompt(error) || nativeSessionLoadFailed(error)
@@ -3556,6 +3569,8 @@ export const layer: Layer.Layer<
                 : Effect.void,
             ),
           );
+          if (promptDroppedOnTerminal) laneMerges?.restore();
+          else laneMerges?.delivered();
           // Serialize acceptance writes against dropped-terminal restoration so neither overwrites the other.
           yield* inlineDeliveryLock.withPermits(1)(
             Effect.gen(function* () {
@@ -3782,6 +3797,7 @@ export const layer: Layer.Layer<
           inlineDeliveryLock.withPermits(1)(
             Effect.sync(() => {
               promptDroppedOnTerminal = true;
+              laneMerges?.restore();
               return inlineDeliveredHandoffs;
             }),
           ),
