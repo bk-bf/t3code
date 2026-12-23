@@ -32,6 +32,7 @@ import * as Orchestrator from "../Orchestrator.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import { LaneHub } from "./LaneHub.ts";
 import {
+  isAgentStep,
   type LaneEvent,
   laneFailureReason,
   type LaneFailureStage,
@@ -450,7 +451,7 @@ const make = Effect.gen(function* () {
   const reportFirstStep = Effect.fn("LaneReactor.reportFirstStep")(function* (
     item: OrchestrationV2TurnItem,
   ) {
-    if (item.runId === null || item.type === "user_message" || steppedRuns.has(item.runId)) return;
+    if (item.runId === null || !isAgentStep(item.type) || steppedRuns.has(item.runId)) return;
     steppedRuns.add(item.runId);
     const run = yield* projections.getRun(item.threadId, item.runId);
     if (run === undefined) return;

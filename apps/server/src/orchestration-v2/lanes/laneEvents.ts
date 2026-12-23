@@ -31,6 +31,25 @@ export type LaneFailureStage =
   | "deliver"
   | "watch";
 
+export const TOOL_ITEM_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
+  "command_execution",
+  "file_change",
+  "file_search",
+  "web_search",
+  "dynamic_tool",
+  "subagent",
+  "todo_list",
+]);
+
+/** Items the agent itself makes. T3 adds others to a turn, such as handoffs and checkpoints. */
+export const isAgentStep = (type: OrchestrationV2TurnItem["type"]) =>
+  TOOL_ITEM_TYPES.has(type) ||
+  type === "assistant_message" ||
+  type === "reasoning" ||
+  type === "proposed_plan" ||
+  type === "approval_request" ||
+  type === "user_input_request";
+
 /** Who or what a turn of an ordinary chat started for. */
 export type TurnTrigger =
   | "user"
@@ -100,7 +119,11 @@ export type LaneEvent = LaneEventIds &
       }
     | { readonly event: "collapse_restored"; readonly throughRunOrdinal: number }
     | { readonly event: "slow_step"; readonly step: "route" | "sync"; readonly durationMs: number }
-    | { readonly event: "turn_started"; readonly trigger: TurnTrigger }
+    | {
+        readonly event: "turn_started";
+        readonly trigger: TurnTrigger;
+        readonly requestToStartMs: number;
+      }
     | {
         readonly event: "turn_ended";
         readonly status: OrchestrationV2Run["status"];

@@ -11,7 +11,7 @@ import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { laneFailureReason, type TurnTrigger } from "./laneEvents.ts";
+import { laneFailureReason, TOOL_ITEM_TYPES, type TurnTrigger } from "./laneEvents.ts";
 import type { makeLaneHub } from "./LaneHub.ts";
 
 interface Waiting {
@@ -31,14 +31,6 @@ const ENDED: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "interrupted",
   "cancelled",
   "rolled_back",
-]);
-
-const NOT_A_TOOL: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
-  "user_message",
-  "assistant_message",
-  "reasoning",
-  "error",
-  "system_notice",
 ]);
 
 function turnTrigger(
@@ -134,7 +126,7 @@ export function makeMainChatWatch<E>(deps: {
     return false;
   };
 
-  const observeRun = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+  const observeRun = Effect.fnUntraced(function* (run: OrchestrationV2Run, atMs: number) {
     const turn = { mainThreadId: run.threadId, mainRunId: run.id };
     if (run.status === "running") {
       const started = running.get(run.threadId)?.id !== run.id;
@@ -148,6 +140,7 @@ export function makeMainChatWatch<E>(deps: {
           provider: run.modelSelection.instanceId,
           model: run.modelSelection.model,
           trigger: turnTrigger(run, message, deps.isLane),
+          requestToStartMs: Math.max(0, atMs - DateTime.toEpochMillis(run.requestedAt)),
         });
       }
       return;
@@ -179,7 +172,7 @@ export function makeMainChatWatch<E>(deps: {
       return;
     }
     if (
-      NOT_A_TOOL.has(item.type) ||
+      !TOOL_ITEM_TYPES.has(item.type) ||
       (item.status !== "completed" && item.status !== "failed") ||
       !hub.has(threadId) ||
       atMs - (steppedAtMs.get(threadId) ?? Number.NEGATIVE_INFINITY) < MAIN_STEP_INTERVAL_MS
@@ -237,7 +230,7 @@ export function makeMainChatWatch<E>(deps: {
     switch (event.type) {
       case "run.created":
       case "run.updated":
-        return observeRun(event.payload);
+        return observeRun(event.payload, DateTime.toEpochMillis(event.occurredAt));
       case "turn-item.updated":
         return Effect.sync(() =>
           observeItem(event.threadId, event.payload, DateTime.toEpochMillis(event.occurredAt)),
