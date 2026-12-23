@@ -1476,6 +1476,7 @@ function timelineItem(input: {
       message === undefined ? null : idleCompactionOf(message) ? "system" : message.createdBy,
     creationSource: message?.creationSource ?? null,
     ...(message?.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
+    ...(input.row.item.lane === undefined ? {} : { laneThreadId: input.row.item.lane.threadId }),
     type: input.row.item.type,
     ...(operation === undefined ? {} : { fileOperation: operation }),
     status: input.row.item.status,
@@ -4443,7 +4444,11 @@ const make = Effect.gen(function* () {
         ...(result.run.delegatedTaskId === undefined ? {} : { taskId: result.run.delegatedTaskId }),
         status: result.run.status,
         delivery: result.delivery,
-        ...(result.read === undefined ? {} : { read: result.read }),
+        ...(result.turnItem?.lane === undefined
+          ? result.read === undefined
+            ? {}
+            : { read: result.read }
+          : { laneThreadId: result.turnItem.lane.threadId }),
       } satisfies OrchestratorMcpThreadSendResult;
     }),
     waitForThread: Effect.fn("OrchestratorMcpService.waitForThread")(function* (scope, input) {

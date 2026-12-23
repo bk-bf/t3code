@@ -33,6 +33,12 @@ const instanceId = ProviderInstanceId.make("codex");
 const unimplemented = (detail: string) =>
   Effect.fail(new ProviderAdapter.ProviderAdapterProtocolError({ driver, detail }));
 
+const capturedTurn = (turnInput: ProviderAdapter.ProviderAdapterTurnInput): CapturedTurn => ({
+  threadId: turnInput.threadId,
+  providerThreadId: turnInput.providerThread.id,
+  text: turnInput.message.text,
+});
+
 /**
  * A Codex-shaped adapter that records every turn's input text and completes
  * each turn at once with `response`. For tests of what a provider is sent.
@@ -40,10 +46,10 @@ const unimplemented = (detail: string) =>
 export const makeCapturingCodexAdapter = (
   capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>,
   options: {
-    readonly response: string;
+    readonly response: string | ((turn: CapturedTurn) => string);
     readonly modelSelection: ModelSelection;
     /** Holds each turn open until this completes, so a test can act mid-turn. */
-    readonly holdTurn?: Effect.Effect<void>;
+    readonly holdTurn?: Effect.Effect<void> | ((turn: CapturedTurn) => Effect.Effect<void>);
   },
 ) =>
   ({
@@ -130,7 +136,10 @@ export const makeCapturingCodexAdapter = (
                   messageId: MessageId.make(
                     `message:${turnInput.threadId}:${turnInput.runOrdinal}:assistant`,
                   ),
-                  text: options.response,
+                  text:
+                    typeof options.response === "string"
+                      ? options.response
+                      : options.response(capturedTurn(turnInput)),
                   streaming: false,
                 },
               },
@@ -181,14 +190,8 @@ export const makeCapturingCodexAdapter = (
           resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
           startTurn: (turnInput) =>
             Effect.gen(function* () {
-              yield* Ref.update(capturedTurns, (turns) => [
-                ...turns,
-                {
-                  threadId: turnInput.threadId,
-                  providerThreadId: turnInput.providerThread.id,
-                  text: turnInput.message.text,
-                },
-              ]);
+              const captured = capturedTurn(turnInput);
+              yield* Ref.update(capturedTurns, (turns) => [...turns, captured]);
               if (options.holdTurn !== undefined) {
                 // Ends the turn later, as a live provider does; startTurn returns now.
                 // Until then the turn is running, so Stop and steering can target it.
@@ -200,7 +203,10 @@ export const makeCapturingCodexAdapter = (
                   `provider-turn:${turnInput.threadId}:${turnInput.runOrdinal}`,
                 );
                 const fiber = yield* Effect.forkDetach(
-                  options.holdTurn.pipe(
+                  (typeof options.holdTurn === "function"
+                    ? options.holdTurn(captured)
+                    : options.holdTurn
+                  ).pipe(
                     Effect.andThen(finishTurn(turnInput)),
                     Effect.ensuring(Effect.sync(() => heldTurns.delete(providerTurnId))),
                   ),

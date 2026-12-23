@@ -74,6 +74,7 @@ describe("projectThreadAwarenessV2", () => {
   it.each([
     ["running", "subagent"],
     ["running", "side chat"],
+    ["completed", "lane"],
   ] as const)("does not publish %s %s activity", (status, kind) => {
     expect(
       projectThreadAwarenessV2({
@@ -87,6 +88,17 @@ describe("projectThreadAwarenessV2", () => {
             ...(kind === "subagent"
               ? { relationshipToParent: "subagent" }
               : { relationshipToParent: "fork", sideChat: true }),
+            ...(kind === "lane"
+              ? {
+                  lane: {
+                    status: "collapsed",
+                    openedAt: NOW,
+                    collapsedAt: NOW,
+                    collapsedThroughRunOrdinal: 1,
+                    deliveredThroughRunOrdinal: 0,
+                  },
+                }
+              : {}),
           },
         }),
       }),
