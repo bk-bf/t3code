@@ -31,6 +31,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import { turnItemsSinceContextBoundary } from "./contextBoundary.ts";
+import { LANE_CONTEXT_MAX_CHARS, laneDigestLine, laneFraming } from "./lanes/laneText.ts";
 import type { ProjectionStoreV2Shape, ProviderSwitchHistoryItem } from "./ProjectionStore.ts";
 
 export class ContextHandoffPrepareError extends Schema.TaggedError<ContextHandoffPrepareError>()(
@@ -103,6 +104,7 @@ export interface ContextHandoffServiceV2Shape {
     readonly toProviderInstanceId: ProviderInstanceId;
     readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
     readonly parentItems: ReadonlyArray<string | OrchestrationV2TurnItem>;
+    readonly lane?: boolean;
     readonly createdAt: DateTime.Utc;
   }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
 }
@@ -270,6 +272,9 @@ function makeForkDeltaSummary(input: {
 
 const SIDE_CHAT_CONTEXT_MAX_CHARS = 8_000;
 
+const sideChatContextCap = (lane: boolean) =>
+  lane ? LANE_CONTEXT_MAX_CHARS : SIDE_CHAT_CONTEXT_MAX_CHARS;
+
 const SIDE_CHAT_DIGEST_PAGE_SIZE = 32;
 
 /** The item types `summarizeDeltaItem` renders. */
@@ -296,6 +301,7 @@ export const readSideChatDigest = Effect.fn("orchestrationV2.contextHandoff.read
     projectionStore: Pick<ProjectionStoreV2Shape, "getTurnItemTail">,
     source: ForkHistorySource,
     runIds: ReadonlyArray<RunId | null>,
+    lane = false,
   ) {
     const lines: Array<SideChatDigestLine> = [];
     let size = 0;
@@ -308,7 +314,7 @@ export const readSideChatDigest = Effect.fn("orchestrationV2.contextHandoff.read
         before,
       });
       for (const item of visibleConversationItems(source, page)) {
-        const line = summarizeDeltaItem(item);
+        const line = lane ? laneDigestLine(item) : summarizeDeltaItem(item);
         if (line === null) continue;
         // A truncated line is a V8 slice that keeps the item's whole text alive. The copy lets the
         // page go, so large messages do not pile up across pages.
@@ -318,7 +324,7 @@ export const readSideChatDigest = Effect.fn("orchestrationV2.contextHandoff.read
         });
         size += line.length + 1;
         // The line that crosses the cap stays in, so the formatter still reports the truncation.
-        if (size >= SIDE_CHAT_CONTEXT_MAX_CHARS) return lines.reverse();
+        if (size >= sideChatContextCap(lane)) return lines.reverse();
       }
       const oldest = page.at(-1);
       if (oldest === undefined || page.length < SIDE_CHAT_DIGEST_PAGE_SIZE) return lines.reverse();
@@ -331,9 +337,12 @@ export const readSideChatDigest = Effect.fn("orchestrationV2.contextHandoff.read
 export function makeSideChatContext(input: {
   readonly parentThreadId: ThreadId;
   readonly digest: ReadonlyArray<string | OrchestrationV2TurnItem>;
+  readonly lane?: boolean | undefined;
 }): string {
-  const framing =
-    "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.";
+  const lane = input.lane === true;
+  const framing = lane
+    ? laneFraming(input.parentThreadId)
+    : "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.";
   const header = "Main thread activity since this side chat's starting point:";
   const truncated = "- Earlier items truncated.";
   const footer = `Use t3_thread_read on thread ${input.parentThreadId} to see the main thread's live state.`;
@@ -341,10 +350,11 @@ export function makeSideChatContext(input: {
   let omitted = false;
   // The cap covers the whole block, so the fixed lines are reserved before any digest line.
   let remaining =
-    SIDE_CHAT_CONTEXT_MAX_CHARS - [framing, "", header, truncated, "", footer].join("\n").length;
+    sideChatContextCap(lane) - [framing, "", header, truncated, "", footer].join("\n").length;
   for (let index = input.digest.length - 1; index >= 0; index--) {
     const item = input.digest[index]!;
-    const line = typeof item === "string" ? item : summarizeDeltaItem(item);
+    const line =
+      typeof item === "string" ? item : lane ? laneDigestLine(item) : summarizeDeltaItem(item);
     if (line === null) continue;
     if (line.length + 1 > remaining) {
       omitted = true;
@@ -730,6 +740,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         summaryText: makeSideChatContext({
           parentThreadId: input.parentThreadId,
           digest: input.parentItems,
+          lane: input.lane,
         }),
         createdByProviderInstanceId: null,
         createdAt: input.createdAt,
