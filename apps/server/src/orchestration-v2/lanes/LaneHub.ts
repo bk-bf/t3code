@@ -1,0 +1,157 @@
+import type { MessageId, ThreadId } from "@t3tools/contracts";
+import * as Context from "effect/Context";
+
+import type { LaneEvent } from "./laneEvents.ts";
+
+/** Claude Code moves one hook text over about 10,000 characters to a file the agent never opens. */
+const LANE_PART_MAX_CHARS = 9_000;
+
+export interface LaneMerge {
+  readonly laneThreadId: ThreadId;
+  readonly parentThreadId: ThreadId;
+  readonly throughRunOrdinal: number;
+  readonly text: string;
+  readonly messageCount: number;
+  readonly finishedAtMs: number;
+  readonly queuedAtMs: number;
+}
+
+export type LaneDeliveryRoute = "tool_step" | "turn_start" | "fresh_context";
+
+export interface LaneListener {
+  readonly event: (event: LaneEvent) => void;
+  readonly delivered: (merge: LaneMerge, route: LaneDeliveryRoute, parts: number) => void;
+}
+
+interface QueuedMerge {
+  readonly merge: LaneMerge;
+  readonly parts: ReadonlyArray<string>;
+  next: number;
+}
+
+export interface LaneTake {
+  readonly text: string;
+  readonly delivered: () => void;
+  readonly restore: () => void;
+}
+
+function splitLaneText(text: string, maxChars: number): ReadonlyArray<string> {
+  const parts: Array<string> = [];
+  let start = 0;
+  while (text.length - start > maxChars) {
+    const newline = text.lastIndexOf("\n", start + maxChars);
+    let end = newline > start + maxChars / 2 ? newline + 1 : start + maxChars;
+    const last = text.charCodeAt(end - 1);
+    if (last >= 0xd800 && last <= 0xdbff) end--;
+    parts.push(text.slice(start, end));
+    start = end;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+/**
+ * Collapsed lanes wait here for their parent's agent. In memory only: the lane's record on its
+ * thread says what was delivered, and the reactor queues the rest again after a restart.
+ */
+export function makeLaneHub() {
+  const queues = new Map<ThreadId, Array<QueuedMerge>>();
+  const taken = new Map<ThreadId, number>();
+  const routedAtMs = new Map<MessageId, number>();
+  let listener: LaneListener | undefined;
+  let backlog: Array<(attached: LaneListener) => void> = [];
+
+  const notify = (send: (attached: LaneListener) => void) => {
+    if (listener !== undefined) send(listener);
+    else if (backlog.length < 1_000) backlog.push(send);
+  };
+  const drop = (parentThreadId: ThreadId, entry: QueuedMerge) => {
+    const rest = (queues.get(parentThreadId) ?? []).filter((candidate) => candidate !== entry);
+    if (rest.length === 0) queues.delete(parentThreadId);
+    else queues.set(parentThreadId, rest);
+  };
+  const partText = (entry: QueuedMerge, index: number) =>
+    entry.parts.length === 1
+      ? entry.parts[index]!
+      : `[Merged lane ${entry.merge.laneThreadId}, part ${index + 1} of ${entry.parts.length}]\n${entry.parts[index]!}`;
+
+  return {
+    routed: (messageId: MessageId, atMs: number) => {
+      routedAtMs.set(messageId, atMs);
+    },
+    takeRoutedAt: (messageId: MessageId) => {
+      const atMs = routedAtMs.get(messageId);
+      routedAtMs.delete(messageId);
+      return atMs;
+    },
+    record: (event: LaneEvent) => notify((attached) => attached.event(event)),
+    /** False when this part of the lane is already queued or taken. */
+    put: (merge: LaneMerge): boolean => {
+      if (merge.throughRunOrdinal <= (taken.get(merge.laneThreadId) ?? 0)) return false;
+      taken.set(merge.laneThreadId, merge.throughRunOrdinal);
+      const queue = queues.get(merge.parentThreadId) ?? [];
+      queue.push({
+        merge,
+        parts: splitLaneText(merge.text, LANE_PART_MAX_CHARS - 200),
+        next: 0,
+      });
+      queues.set(merge.parentThreadId, queue);
+      return true;
+    },
+    has: (parentThreadId: ThreadId) => queues.has(parentThreadId),
+    /** One hook answer's worth, for an agent in the middle of a turn. */
+    takePart: (parentThreadId: ThreadId): string | undefined => {
+      const entry = queues.get(parentThreadId)?.[0];
+      if (entry === undefined) return undefined;
+      const text = partText(entry, entry.next);
+      entry.next++;
+      if (entry.next === entry.parts.length) {
+        drop(parentThreadId, entry);
+        notify((attached) => attached.delivered(entry.merge, "tool_step", entry.parts.length));
+      }
+      return text;
+    },
+    /** Everything left, for the start of a turn, which can still fail. */
+    takeAll: (parentThreadId: ThreadId, route: LaneDeliveryRoute): LaneTake | undefined => {
+      const entries = queues.get(parentThreadId);
+      if (entries === undefined) return undefined;
+      queues.delete(parentThreadId);
+      let restored = false;
+      return {
+        text: entries
+          .flatMap((entry) =>
+            entry.next === 0
+              ? [entry.merge.text]
+              : entry.parts
+                  .slice(entry.next)
+                  .map((_, offset) => partText(entry, entry.next + offset)),
+          )
+          .join("\n\n"),
+        delivered: () => {
+          for (const entry of entries)
+            notify((attached) => attached.delivered(entry.merge, route, entry.parts.length));
+        },
+        restore: () => {
+          if (restored) return;
+          restored = true;
+          queues.set(parentThreadId, [...entries, ...(queues.get(parentThreadId) ?? [])]);
+        },
+      };
+    },
+    attach: (attached: LaneListener) => {
+      listener = attached;
+      const waiting = backlog;
+      backlog = [];
+      for (const send of waiting) send(attached);
+      return () => {
+        if (listener === attached) listener = undefined;
+      };
+    },
+  };
+}
+
+/** One per process: the dispatcher, the provider sessions and the reactor all reach the same queue. */
+export const LaneHub = Context.Reference<ReturnType<typeof makeLaneHub>>(
+  "t3/orchestration-v2/lanes/LaneHub",
+  { defaultValue: makeLaneHub },
+);

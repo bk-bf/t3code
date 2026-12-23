@@ -19,6 +19,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import { openLane } from "./lanes/laneRecord.ts";
+
 export interface ThreadForkPlanV2 {
   readonly targetThread: OrchestrationV2AppThread;
   readonly transfer: OrchestrationV2ContextTransfer;
@@ -62,6 +64,8 @@ export interface ThreadForkServiceV2Shape {
     readonly targetThreadId: ThreadId;
     readonly title?: string;
     readonly sideChat?: boolean;
+    /** A side chat that answers for the source while it works; subagents have these too. */
+    readonly lane?: boolean;
     /** The group the fork joins: its source's, or one made for both. Not for a side chat. */
     readonly group?: ThreadGroup;
     readonly createdBy: OrchestrationV2Actor;
@@ -85,8 +89,9 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
       if (
         input.sideChat &&
         (sourceLineage.sideChat ||
-          sourceLineage.relationshipToParent === "subagent" ||
-          input.sourceProjection.thread.delegatedFrom !== undefined)
+          (input.lane !== true &&
+            (sourceLineage.relationshipToParent === "subagent" ||
+              input.sourceProjection.thread.delegatedFrom !== undefined)))
       ) {
         return yield* new ThreadForkPlanError({
           sourceThreadId: input.sourceProjection.thread.id,
@@ -141,6 +146,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
           rootThreadId: sourceLineage.rootThreadId,
           ...(contextThreadId === null ? {} : { sideChatContextThreadId: contextThreadId }),
           ...(input.sideChat ? { sideChat: true } : {}),
+          ...(input.sideChat && input.lane ? { lane: openLane(input.createdAt) } : {}),
         },
         forkedFrom:
           sourceRun === null
