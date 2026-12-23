@@ -1,3 +1,5 @@
+import { LanesBadge } from "~/lanes-mockup/ui";
+import { openLanesOf } from "~/lanes-mockup/scenario";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -1698,7 +1700,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "terminals":
         return runningTerminalIds.length > 0 ? terminalStatusIcon : null;
       case "subagents":
-        return subagentsBadge;
+        return subagentsBadge || openLanesOf(thread.id).length > 0 ? (
+          <>
+            {subagentsBadge}
+            <LanesBadge threadId={thread.id} />
+          </>
+        ) : null;
       case "pullRequest":
         return prBadge;
       case "issues":

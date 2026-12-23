@@ -1,3 +1,6 @@
+import { LaneLineageRows, lineageShowsLanes } from "~/lanes-mockup/ui";
+import { laneById } from "~/lanes-mockup/scenario";
+import { VARIANT } from "~/lanes-mockup/variant";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -718,6 +721,8 @@ export function ThreadRelationshipsPanel(props: {
     sideChats = [],
   } = groupBy(visibleRelationships, ({ threadId, edge }) => {
     const isParent = isParentThreadRelationship(edge, props.threadId);
+    if (laneById(threadId)) return "lanes";
+    if (isParent && laneById(props.threadId) && VARIANT.lineage === "switcher") return "lanes";
     if (!isParent && graph.nodes.get(threadId)?.thread?.lineage.sideChat === true)
       return "sideChats";
     if (edge.kind !== "subagent" || isParent) return "related";
@@ -807,6 +812,7 @@ export function ThreadRelationshipsPanel(props: {
       remotePrevious.length > 0 ||
       hasProjectionSubagents ||
       delegatedFrom !== undefined ||
+      lineageShowsLanes(props.threadId) ||
       // Disconnect lives in this heading, so a thread with only side chats still shows it.
       (canDetach && sideChats.length > 0));
   const sideChatsVisible = props.showSideChats && sideChats.length > 0;
@@ -1221,6 +1227,7 @@ export function ThreadRelationshipsPanel(props: {
             related.length > 0 ||
             active.length > 0 ||
             remoteActive.length > 0 ||
+            lineageShowsLanes(props.threadId) ||
             delegatedFrom !== undefined
           }
           data-thread-relationships-panel
@@ -1312,6 +1319,7 @@ export function ThreadRelationshipsPanel(props: {
               }
             </ThreadLineageGroup>
           ))}
+          <LaneLineageRows threadId={props.threadId} />
         </ThreadDetailsSection>
       ) : null}
       {sideChatsVisible ? (

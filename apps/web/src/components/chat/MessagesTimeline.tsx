@@ -1,3 +1,4 @@
+import { LaneRowFrame, arrangeLaneRows } from "~/lanes-mockup/ui";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
@@ -794,7 +795,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     toolCallVisibility,
     revealedMessageId,
   });
-  const rows = useStableRows(rawRows, listIdentityKey);
+  const rows = arrangeLaneRows(useStableRows(rawRows, listIdentityKey), listIdentityKey);
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -1824,7 +1825,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            <LaneRowFrame row={item}>
+              <TimelineRowContent row={item} />
+            </LaneRowFrame>
           </AudioPreviewUnmountContext>
         </div>
       </div>
