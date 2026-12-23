@@ -2654,16 +2654,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       const otherRoot = "/work/repository";
       const commands: Array<unknown> = [];
       const resolvedIn: Array<string> = [];
-      const task = {
+      const task = makeSubagent({
         id: taskId,
         threadId: parentThreadId,
-        origin: "app_owned",
         childThreadId,
-        providerInstanceId: codexInstanceId,
         model: "gpt-5.4",
         status: "running",
-        result: null,
-      };
+      });
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const result = yield* service
@@ -2739,7 +2736,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               ThreadLaunchService.ThreadLaunchService.of({
                 ...real,
                 isNonGitProject: () => Effect.succeed(false),
-                childWorktreeRepositories: () => Effect.succeed(undefined),
+                childWorktreeRepositories: () => Effect.undefined,
               }),
             wrapGit: (real) =>
               GitVcsDriver.GitVcsDriver.of({
