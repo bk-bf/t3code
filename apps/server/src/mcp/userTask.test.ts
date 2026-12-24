@@ -8,6 +8,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
+  ProviderTurnId,
   ThreadId,
   TurnItemId,
   type UserTask,
@@ -75,11 +76,9 @@ const server = Effect.fn("userTaskTest.server")(function* (
       lastLine(turn.text).startsWith("work") ? Deferred.await(held) : Effect.void,
   });
   const posts = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterEvent>();
-  const latestTurn = yield* Ref.make<ProviderAdapter.ProviderAdapterTurnInput | undefined>(
-    undefined,
-  );
+  const heldTurn = yield* Deferred.make<ProviderAdapter.ProviderAdapterTurnInput>();
   const postToUser = Effect.fnUntraced(function* (id: string, sentMessage: string) {
-    const turn = (yield* Ref.get(latestTurn))!;
+    const turn = yield* Deferred.await(heldTurn);
     const now = yield* DateTime.now;
     yield* PubSub.publish(posts, {
       type: "turn_item.updated",
@@ -90,7 +89,7 @@ const server = Effect.fn("userTaskTest.server")(function* (
         runId: turn.runId,
         nodeId: turn.rootNodeId,
         providerThreadId: turn.providerThread.id,
-        providerTurnId: null,
+        providerTurnId: ProviderTurnId.make(`provider-turn:${turn.threadId}:${turn.runOrdinal}`),
         nativeItemRef: null,
         parentItemId: null,
         ordinal: turn.runOrdinal * 100,
@@ -114,7 +113,13 @@ const server = Effect.fn("userTaskTest.server")(function* (
           ...session,
           events: Stream.merge(session.events, Stream.fromPubSub(posts)),
           startTurn: (turn) =>
-            Ref.set(latestTurn, turn).pipe(Effect.andThen(session.startTurn(turn))),
+            session.startTurn(turn).pipe(
+              Effect.tap(() =>
+                lastLine(turn.message.text).startsWith("work")
+                  ? Deferred.succeed(heldTurn, turn)
+                  : Effect.void,
+              ),
+            ),
           forkThread: ({ sourceProviderThread, targetThreadId }) =>
             Effect.succeed({
               ...sourceProviderThread,
