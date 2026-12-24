@@ -63,10 +63,7 @@ export function ThreadDetailsUserTasks({
 
   return (
     <ThreadDetailsSection headingId="thread-details-user-tasks-heading" title={gt`Waiting for you`}>
-      <ul
-        data-thread-details-user-task-list
-        className="flex max-h-64 flex-col overflow-y-auto"
-      >
+      <ul data-thread-details-user-task-list className="flex max-h-64 flex-col overflow-y-auto">
         {tasks.map((task) => (
           <li key={task.id} className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
             <ThreadDetailsControl
@@ -77,12 +74,11 @@ export function ThreadDetailsUserTasks({
             >
               <MessageCircleQuestionMarkIcon
                 aria-hidden
-                className="mt-px size-4 shrink-0 text-indigo-600 dark:text-indigo-300/90"
+                className="mt-px size-4 shrink-0 text-primary"
               />
               <span
-                className="line-clamp-3 min-w-0 flex-1 text-start leading-snug wrap-anywhere whitespace-normal"
+                className="min-w-0 flex-1 text-start leading-snug wrap-anywhere whitespace-normal"
                 dir={textDirection(task.title)}
-                title={task.title}
               >
                 {task.title}
               </span>

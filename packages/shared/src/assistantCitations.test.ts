@@ -170,7 +170,13 @@ describe("passages", () => {
   it("finds a cited passage whose middle now renders differently", () => {
     const opening = "The cache keeps every tile that a player has ever looked at, in full size, ";
     const ending = " which is why the disk fills up within a week. Should it go now, yes or no?";
-    const selector = { text: `${opening}/var/lib/tiles${ending}`, start: 0, end: 1, prefix: "", suffix: "" };
+    const selector = {
+      text: `${opening}/var/lib/tiles${ending}`,
+      start: 0,
+      end: 1,
+      prefix: "",
+      suffix: "",
+    };
     const shown = `Before. ${opening}tiles${ending} After.`;
     expect(findAssistantCitationText(shown, selector)).toEqual({
       start: 8,
