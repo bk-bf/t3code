@@ -21762,7 +21762,13 @@
   "b06732ed89da9449": [
     ["count", "plural", { "one": [["count"], " Lane offen"], "other": [["count"], " Lanes offen"] }]
   ],
-  "ccbb88f35613c372": [["count", "plural", { "one": [["count"], " Aufgabe für dich"], "other": [["count"], " Aufgaben für dich"] }]],
+  "ccbb88f35613c372": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " Aufgabe für dich"], "other": [["count"], " Aufgaben für dich"] }
+    ]
+  ],
   "2e39e8c8279662d7": "Thread jetzt aufwecken",
   "a8f30f631e2b010e": "Wartet auf die Synchronisierung mit seiner Umgebung",
   "374dac09151d4578": "Ausstehend",

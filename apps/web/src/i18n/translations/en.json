@@ -21405,7 +21405,13 @@
   "b06732ed89da9449": [
     ["count", "plural", { "one": [["count"], " lane open"], "other": [["count"], " lanes open"] }]
   ],
-  "ccbb88f35613c372": [["count", "plural", { "one": [["count"], " task for you"], "other": [["count"], " tasks for you"] }]],
+  "ccbb88f35613c372": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " task for you"], "other": [["count"], " tasks for you"] }
+    ]
+  ],
   "2e39e8c8279662d7": "Wake thread now",
   "a8f30f631e2b010e": "Waiting to sync with its environment",
   "374dac09151d4578": "Pending",

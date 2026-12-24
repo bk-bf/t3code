@@ -21673,7 +21673,13 @@
       { "one": [["count"], " lane abierto"], "other": [["count"], " lanes abiertos"] }
     ]
   ],
-  "ccbb88f35613c372": [["count", "plural", { "one": [["count"], " tarea para ti"], "other": [["count"], " tareas para ti"] }]],
+  "ccbb88f35613c372": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " tarea para ti"], "other": [["count"], " tareas para ti"] }
+    ]
+  ],
   "2e39e8c8279662d7": "Reactivar hilo ahora",
   "a8f30f631e2b010e": "Esperando para sincronizar con su entorno",
   "374dac09151d4578": "Pendiente",

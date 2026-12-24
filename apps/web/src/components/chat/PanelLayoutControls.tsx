@@ -80,7 +80,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
         <span
           aria-hidden
           data-open-user-tasks={openUserTaskCount}
-          className="absolute -end-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-indigo-600 px-1 text-3xs/3 font-medium text-white tabular-nums dark:bg-indigo-400 dark:text-black"
+          className="absolute -end-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-3xs/3 font-medium text-primary-foreground tabular-nums"
         >
           {openUserTaskCount}
         </span>
