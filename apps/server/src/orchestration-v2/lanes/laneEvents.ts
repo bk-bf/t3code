@@ -12,6 +12,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../config.ts";
+import type { TurnTokens } from "./turnTokens.ts";
 
 export const LANE_EVENTS_FILE = "lane-events.ndjson";
 const LANE_EVENTS_VERSION = 1;
@@ -100,6 +101,7 @@ export type LaneEvent = LaneEventIds &
         readonly inputTokens: number | null;
         readonly cachedInputTokens: number | null;
         readonly outputTokens: number | null;
+        readonly tokens: TurnTokens | null;
       }
     | {
         readonly event: "collapse_queued";
@@ -122,6 +124,7 @@ export type LaneEvent = LaneEventIds &
         readonly messageCount: number;
         readonly parts: number;
         readonly characters: number;
+        readonly estimatedTokens: number;
         readonly route: string;
         readonly finishToDeliveredMs: number;
         readonly queuedToDeliveredMs: number;
@@ -137,6 +140,7 @@ export type LaneEvent = LaneEventIds &
         readonly event: "turn_ended";
         readonly status: OrchestrationV2Run["status"];
         readonly reason: string | null;
+        readonly tokens: TurnTokens | null;
       }
     /** A tool call of the main agent ended while a merge was waiting. At most one a minute. */
     | { readonly event: "main_step"; readonly takesMerges: boolean }
@@ -156,7 +160,12 @@ export type LaneEvent = LaneEventIds &
         readonly mergesQueued: number;
       }
     | { readonly event: "server_stopped" }
-    | { readonly event: "failed"; readonly stage: LaneFailureStage; readonly reason: string }
+    | {
+        readonly event: "failed";
+        readonly stage: LaneFailureStage;
+        readonly reason: string;
+        readonly tokens?: TurnTokens | null;
+      }
     | {
         readonly event: "lanes_off_answer";
         readonly delivery: "queued" | "steered";
