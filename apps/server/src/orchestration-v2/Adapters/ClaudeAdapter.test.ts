@@ -3685,7 +3685,7 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
 
   const laneRecord = {
     status: "open",
-    openedAt: DateTime.makeUnsafe("2026-12-23T00:00:00.000Z"),
+    openedAt: "2026-12-23T00:00:00.000Z",
     collapsedAt: null,
     collapsedThroughRunOrdinal: 0,
     deliveredThroughRunOrdinal: 0,
