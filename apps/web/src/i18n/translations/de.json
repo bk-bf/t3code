@@ -9757,6 +9757,9 @@
     ]
   ],
   "1f7eedafdb6423d7": "Nachricht wird gesendet",
+  "c06590e0275753c6": "Lane",
+  "dfe239608b7adb61": "Lane: an",
+  "c582a18027ac98c6": "Lane: aus",
   "25c5ce0cd564a6eb": [["option"], " an"],
   "e124560813bfaf77": [["option"], " aus"],
   "32cf7644d9c2ba41": "Standard",
@@ -9790,11 +9793,20 @@
   "1c536540feb64924": "Nachricht in der Warteschlange aktualisieren",
   "1649ccefd902d891": "Komprimieren und senden",
   "cafb1572aed1f86a": "Nachricht einreihen",
+  "1b6f4ae4aaf16ba4": "In einer Lane senden",
   "5021defe00a6ff4a": "Nachricht zum Umlenken senden",
   "e192542627d83ad6": "Nachricht senden",
   "dfbb301a7642e809": "Umgebung getrennt",
   "a8ecaafbda7d8e05": "Nachricht in der Warteschlange wird aktualisiert",
   "14d579e8d08575cc": "Nachricht wird gesendet",
+  "d67197bf2db544b0": [
+    "Klicken zum Umlenken, ",
+    ["modifier"],
+    "-Klick oder ",
+    ["shortcut"],
+    " zum Öffnen einer Lane"
+  ],
+  "7773e3bf7785c2e3": ["Klicken zum Umlenken, ", ["modifier"], "-Klick zum Öffnen einer Lane"],
   "3faf4beb96e42f0d": [
     "Klicken zum Umlenken, ",
     ["modifier"],
@@ -9803,6 +9815,14 @@
     " zum Einreihen"
   ],
   "4af9786a4a690041": ["Klicken zum Umlenken, ", ["modifier"], "-Klick zum Einreihen"],
+  "af48ddb91463ea61": [
+    "Klicken zum Öffnen einer Lane, ",
+    ["modifier"],
+    "-Klick oder ",
+    ["shortcut"],
+    " zum Umlenken"
+  ],
+  "b2f6ea8c5526cbde": ["Klicken zum Öffnen einer Lane, ", ["modifier"], "-Klick zum Umlenken"],
   "1d299a360bcea728": [
     "Klicken zum Einreihen, ",
     ["modifier"],
@@ -10050,6 +10070,15 @@
   "39aaa5d9fd739713": "Radieren",
   "ad422c0ee1a91555": "Strichfarbe",
   "e1f48e1e3fde408a": "Die Zeichnung konnte nicht gespeichert werden. Versuche es erneut oder brich ab.",
+  "1c86c1d5eb5b1eae": "Haupt",
+  "bb66cd40a01d5c69": "Zusammengeführt",
+  "84fdcbfe7ba83d72": ["Zusammengeführt ", ["time"]],
+  "555b6cd70adc9a09": [
+    ["count", "plural", { "one": [["count"], " Nachricht"], "other": [["count"], " Nachrichten"] }]
+  ],
+  "780800fb80092938": "Öffnen",
+  "6c5d5b5321f75e55": "Lane",
+  "4ded69266072369e": "Arbeitet…",
   "a6acbdd310cb0a6e": "Einen Rechner mit dieser Umgebung verknüpfen",
   "3b9e74970ae903b3": [["target"], " mit dieser Umgebung verknüpfen"],
   "6f9afd26b0a99540": "Rechner wählen…",
@@ -11505,6 +11534,8 @@
   "46f3ce2313cc1fbf": "Mit Thread verknüpfen",
   "3891abbe6d922b98": "Verknüpfung mit Thread lösen",
   "7e82ef7092c343b4": "(Gast)",
+  "ca8dcd0ac8b7fc06": "Arbeitet",
+  "53947523941dedbd": "Beantwortet",
   "c1a07f59c7c5db2e": "Wiederhole oder entferne fehlgeschlagene Uploads vor dem Speichern.",
   "bd992b8d589981a8": "Beaufsichtigt",
   "112aa42155af0019": "Vor Befehlen und Dateiänderungen nachfragen.",
@@ -17660,7 +17691,10 @@
   "ccc1e5c173b087a2": "Schlichte Seitenleiste (nach Projekt gruppieren)",
   "163de303cac06994": "Wähle in der Seitenleiste „Zur Gruppe hinzufügen…“ oder „In Gruppe verschieben…“ (ggf. unter „Organisieren“). Forks und vom Agenten gestartete Threads kommen automatisch dazu. Subagenten bleiben getrennt.",
   "2f50aa20dc2b1bf0": "Thread-Gruppen",
+  "e292ea6d6cbe879c": "Eine Nachricht an einen beschäftigten Agenten wird in einem Nebenchat beantwortet, der danach zurückgeführt wird.",
   "5e44213d3518a6cd": "beta gruppe zusammengehörige threads seitenleiste rechner zur Gruppe hinzufügen in Gruppe verschieben organisieren nach Thema Projekte Forks Subagenten",
+  "b69f53414f541112": "Lanes",
+  "7f607a33aa42ad94": "beta lanes nebenchat beschäftigter agent folgenachricht zusammenführen parallel",
   "d15c3375b72fa1de": "Ordner-Threads in zwei Zeilen anzeigen: der Titel, darunter die Elemente, die du in „Darstellung“ auf der Thread-Karte der Seitenleiste platzierst.",
   "6601877529f4e924": "Zweizeilige Ordnerzeilen",
   "ce10c93218c1a0df": "Eine Thread-Gruppe und ihre Threads in der Farbe des Gruppensymbols einfärben.",
@@ -19281,6 +19315,23 @@
   "67684646fd3d0740": "Skills auch im /-Befehlsmenü anzeigen. Skills erscheinen immer, wenn du $ tippst.",
   "5330d83faeb09d76": "Skills im Slash-Menü auf Standard zurücksetzen",
   "35e215c75ee4d42c": "Folgenachrichten",
+  "c0853c3440917379": [
+    "Folgenachrichten einreihen, während der Agent läuft, oder die aktuelle Runde umlenken. Eine eingereihte Folgenachricht öffnet eine Lane. Drücke ",
+    ["modifier"],
+    " + Enter bei einzeiligen Prompts oder ",
+    ["modifier"],
+    " + Shift + Enter bei mehrzeiligen Prompts, um für eine Nachricht das Gegenteil zu tun."
+  ],
+  "f34842f383265dbe": [
+    "Folgenachrichten einreihen, während der Agent läuft, oder die aktuelle Runde umlenken. Eine eingereihte Folgenachricht öffnet eine Lane. Drücke ",
+    ["modifier"],
+    " + Shift + Enter, um für eine Nachricht das Gegenteil zu tun."
+  ],
+  "5487297ce1249a3b": [
+    "Folgenachrichten einreihen, während der Agent läuft, oder die aktuelle Runde umlenken. Eine eingereihte Folgenachricht öffnet eine Lane. Drücke ",
+    ["modifier"],
+    " + Enter, um für eine Nachricht das Gegenteil zu tun."
+  ],
   "1f17a69cfdc736ab": [
     "Folgenachrichten einreihen, während der Agent läuft, oder die aktuelle Runde umlenken. Drücke ",
     ["modifier"],
@@ -21702,6 +21753,9 @@
         "other": [0, " Subagenten laufen"]
       }
     ]
+  ],
+  "b06732ed89da9449": [
+    ["count", "plural", { "one": [["count"], " Lane offen"], "other": [["count"], " Lanes offen"] }]
   ],
   "2e39e8c8279662d7": "Thread jetzt aufwecken",
   "a8f30f631e2b010e": "Wartet auf die Synchronisierung mit seiner Umgebung",

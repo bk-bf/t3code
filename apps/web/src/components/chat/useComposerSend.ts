@@ -128,10 +128,7 @@ import {
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { SideChatMessage } from "./useSideChat";
-import {
-  FORK_UNAVAILABLE,
-  type ForkLatest,
-} from "@t3tools/client-runtime/state/composer-dispatch";
+import { FORK_UNAVAILABLE, type ForkLatest } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
   getUploadedAttachments,
   refreshExpiredAttachmentUploads,

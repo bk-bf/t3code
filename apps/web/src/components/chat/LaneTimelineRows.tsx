@@ -1,7 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowRightIcon, ChevronDownIcon, GitMergeIcon } from "lucide-react";
+import { ArrowRightIcon, ChevronDownIcon } from "lucide-react";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { use } from "react";
 
@@ -10,8 +10,12 @@ import { textDirection } from "~/textDirection";
 import { useQuietThreadShellSelector } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
+import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
 import { LaneIcon, laneStatusLabel } from "./lanePresentation";
 import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
+
+const { Icon: MergedIcon, toneClassName: mergedToneClassName } =
+  PULL_REQUEST_STATE_PRESENTATION.merged;
 
 function useOpenLane() {
   const { activeThreadEnvironmentId } = use(TimelineRowCtx);
@@ -30,7 +34,7 @@ export function LaneTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "la
   const openLane = useOpenLane();
   const { lane, messageCount, expanded } = row;
   const merged = !lane.open;
-  const Icon = merged ? GitMergeIcon : LaneIcon;
+  const Icon = merged ? MergedIcon : LaneIcon;
   const time = formatDayAwareTimestamp(
     merged && lane.mergedAt !== null ? lane.mergedAt : lane.openedAt,
     timestampFormat,
@@ -50,10 +54,7 @@ export function LaneTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "la
       >
         <Icon
           aria-hidden
-          className={cn(
-            "size-3.5 shrink-0",
-            merged ? "text-violet-600 dark:text-violet-300/90" : "text-icon-muted",
-          )}
+          className={cn("size-3.5 shrink-0", merged ? mergedToneClassName : "text-icon-muted")}
         />
         <span
           className="min-w-0 truncate font-medium text-foreground/80"
@@ -103,7 +104,13 @@ export function LaneWorkingTimelineRow() {
 
 const selectTitle = (shell: { readonly title: string } | null) => shell?.title ?? null;
 
-export function LaneChip({ threadId, end }: { readonly threadId: ThreadId; readonly end: boolean }) {
+export function LaneChip({
+  threadId,
+  end,
+}: {
+  readonly threadId: ThreadId;
+  readonly end: boolean;
+}) {
   const { activeThreadEnvironmentId } = use(TimelineRowCtx);
   const gt = useGT();
   const openLane = useOpenLane();

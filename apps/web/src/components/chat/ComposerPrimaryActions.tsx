@@ -448,9 +448,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           ? gt`Queue message`
           : isOpeningLane
             ? gt`Send in a lane`
-          : isRunning
-            ? gt`Steer message`
-            : gt`Submit message`;
+            : isRunning
+              ? gt`Steer message`
+              : gt`Submit message`;
   const submitStatus = isEnvironmentUnavailable
     ? gt`Environment disconnected`
     : isSendHeld

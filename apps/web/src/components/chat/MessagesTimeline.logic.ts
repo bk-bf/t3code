@@ -722,7 +722,7 @@ type MessagesTimelineRowContent =
   | {
       kind: "lane";
       id: string;
-      createdAt: string;
+      createdAt: string | null;
       lane: ThreadLane;
       messageCount: number;
       expanded: boolean;
@@ -730,7 +730,7 @@ type MessagesTimelineRowContent =
   | {
       kind: "lane-working";
       id: string;
-      createdAt: string;
+      createdAt: string | null;
     }
   | {
       kind: "assistant-meta";
@@ -2963,8 +2963,7 @@ export function deriveMessagesTimelineRows(
     if (!timelineRowIsOwnUserMessage(row)) return row;
     const previous = result[index - 1];
     const next = result[index + 1];
-    const groupedWithNext =
-      timelineRowIsOwnUserMessage(next) && laneOfRow(next) === laneOfRow(row);
+    const groupedWithNext = timelineRowIsOwnUserMessage(next) && laneOfRow(next) === laneOfRow(row);
     const groupedWithPrevious =
       timelineRowIsOwnUserMessage(previous) && laneOfRow(previous) === laneOfRow(row);
     const continuesSteer =
@@ -3398,9 +3397,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "lane": {
       const bl = b as typeof a;
-      return (
-        a.lane === bl.lane && a.messageCount === bl.messageCount && a.expanded === bl.expanded
-      );
+      return a.lane === bl.lane && a.messageCount === bl.messageCount && a.expanded === bl.expanded;
     }
 
     case "lane-working":
