@@ -5186,7 +5186,6 @@
   "bb66cd40a01d5c69": "Scalono",
   "84fdcbfe7ba83d72": ["Scalono ", ["time"]],
   "555b6cd70adc9a09": [["count", "plural", { "few": [["count"], " wiadomości"], "many": [["count"], " wiadomości"], "one": [["count"], " wiadomość"], "other": [["count"], " wiadomości"] }]],
-  "780800fb80092938": "Otwórz",
   "6c5d5b5321f75e55": "Lane",
   "4ded69266072369e": "Pracuje…",
   "2834164ed1e24fac": "Koniec lane",
