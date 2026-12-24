@@ -1,4 +1,6 @@
 import * as DateTime from "effect/DateTime";
+import type { ThreadLane } from "@t3tools/client-runtime/state/thread-lanes";
+import { laneOfRow } from "./laneRows";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
   selectRetainedTurnFoldAssistantIds,
@@ -720,6 +722,20 @@ type MessagesTimelineRowContent =
       groupedWithPrevious?: boolean;
       /** Set when the message above is a steer too, so the label shows once. */
       continuesSteer?: boolean;
+    }
+  | {
+      kind: "lane";
+      id: string;
+      createdAt: string | null;
+      lane: ThreadLane;
+      messageCount: number;
+      expanded: boolean;
+      divided: boolean;
+    }
+  | {
+      kind: "lane-working";
+      id: string;
+      createdAt: string | null;
     }
   | {
       kind: "assistant-meta";
@@ -3012,8 +3028,10 @@ export function deriveMessagesTimelineRows(
     }
     if (!timelineRowIsOwnUserMessage(row)) return row;
     const previous = result[index - 1];
-    const groupedWithNext = timelineRowIsOwnUserMessage(result[index + 1]);
-    const groupedWithPrevious = timelineRowIsOwnUserMessage(previous);
+    const next = result[index + 1];
+    const groupedWithNext = timelineRowIsOwnUserMessage(next) && laneOfRow(next) === laneOfRow(row);
+    const groupedWithPrevious =
+      timelineRowIsOwnUserMessage(previous) && laneOfRow(previous) === laneOfRow(row);
     const continuesSteer =
       groupedWithPrevious && messageIsSteer(row.message) && messageIsSteer(previous.message);
     if (!groupedWithNext && !groupedWithPrevious) return row;
@@ -3450,6 +3468,19 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       const bs = b as typeof a;
       return a.createdAt === bs.createdAt && a.text === bs.text;
     }
+
+    case "lane": {
+      const bl = b as typeof a;
+      return (
+        a.lane === bl.lane &&
+        a.messageCount === bl.messageCount &&
+        a.expanded === bl.expanded &&
+        a.divided === bl.divided
+      );
+    }
+
+    case "lane-working":
+      return true;
 
     case "home-widget": {
       const bw = b as typeof a;

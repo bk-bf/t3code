@@ -45,6 +45,7 @@ export function ThreadDetailsControl({
   part = "row",
   multiline = false,
   tone = "default",
+  current = false,
   className,
   children,
   size = "default",
@@ -55,6 +56,7 @@ export function ThreadDetailsControl({
   panel?: boolean;
   part?: keyof typeof parts;
   multiline?: boolean;
+  current?: boolean;
   tone?: "default" | "muted" | "primary" | "destructive";
 }) {
   const control = useRender({
@@ -63,11 +65,13 @@ export function ThreadDetailsControl({
     props: mergeProps<"button">(
       {
         type: render ? undefined : "button",
+        "aria-current": current ? "page" : undefined,
         // The touch target stays centered within the panel's 32px rows; spilling past them makes scrolling lists overflow.
         className: cn(
           "relative inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap border outline-none transition-[box-shadow,scale] [&:not([aria-haspopup]):not(:disabled):not([aria-disabled=true])]:will-change-[scale] [&:active:not([aria-haspopup])]:scale-[0.97] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-8 pointer-coarse:after:min-w-8 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 disabled:pointer-events-none disabled:opacity-64 aria-disabled:cursor-not-allowed aria-disabled:opacity-64 [&_svg]:shrink-0",
           parts[part],
           multiline && "h-auto min-h-8 py-1.5 disabled:opacity-100 sm:h-auto",
+          current && "!bg-black/[0.055] dark:!bg-white/[0.09]",
           tone === "muted" && "text-muted-foreground hover:text-foreground/80",
           tone === "primary" &&
             // The row surface forces a faint hover fill with !important; the pill keeps its own.

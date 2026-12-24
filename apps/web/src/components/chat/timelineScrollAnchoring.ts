@@ -1,5 +1,5 @@
 import type { RunFolds } from "@t3tools/client-runtime/work-log/run-folds";
-import type { MessageId, RunId, RunAttemptId } from "@t3tools/contracts/baseSchemas";
+import type { MessageId, RunId, RunAttemptId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 export interface TimelineRunObservation {
   readonly threadKey: string | null;
@@ -100,6 +100,7 @@ export interface RememberedTimelinePosition {
     readonly runs: RunFolds;
     readonly workGroups: ReadonlySet<string>;
     readonly attempts: ReadonlySet<RunAttemptId>;
+    readonly lanes: ReadonlySet<ThreadId>;
     readonly workGroupState: {
       scrollPositions: Map<string, { readonly entryId: string; readonly offset: number }>;
       expandedEntries: Set<string>;

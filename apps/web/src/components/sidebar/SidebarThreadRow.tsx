@@ -44,6 +44,7 @@ import {
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
   BotIcon,
+  CornerDownRightIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
@@ -141,6 +142,7 @@ import {
   snoozeWakeLabel,
   type SnoozePreset,
 } from "../Sidebar.snooze";
+import { useOpenLaneCount } from "../../state/lanes";
 import { useQuietThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
@@ -1645,6 +1647,32 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {runningSubagents}
       </SharedTooltipTrigger>
     ) : null;
+  const openLanes = useOpenLaneCount(threadRef);
+  const lanesLabel = gt`${plural(
+    { count: openLanes },
+    {
+      one: part`${{ count: openLanes }} lane open`,
+      other: part`${{ count: openLanes }} lanes open`,
+    },
+  )}`;
+  const lanesBadge =
+    openLanes > 0 ? (
+      <SharedTooltipTrigger
+        render={
+          <span
+            role="img"
+            data-lane-count={openLanes}
+            aria-label={lanesLabel}
+            className="inline-flex shrink-0 items-center gap-1 text-secondary-label text-xs"
+          />
+        }
+        side="top"
+        label={lanesLabel}
+      >
+        <CornerDownRightIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+        {openLanes}
+      </SharedTooltipTrigger>
+    ) : null;
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
@@ -1702,7 +1730,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "terminals":
         return runningTerminalIds.length > 0 ? terminalStatusIcon : null;
       case "subagents":
-        return subagentsBadge;
+        return lanesBadge === null ? (
+          subagentsBadge
+        ) : (
+          <>
+            {subagentsBadge}
+            {lanesBadge}
+          </>
+        );
       case "pullRequest":
         return prBadge;
       case "issues":

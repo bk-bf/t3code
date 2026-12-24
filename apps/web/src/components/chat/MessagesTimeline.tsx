@@ -155,6 +155,9 @@ import {
   WorkGroupToggleTimelineRow,
 } from "./TimelineWorkGroupRows";
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
+import { LaneChip, LaneTimelineRow, LaneWorkingTimelineRow } from "./LaneTimelineRows";
+import { arrangeLaneRows, laneOfRow } from "./laneRows";
+import { useTimelineLanes } from "../../state/lanes";
 import { UserMessageRow } from "./TimelineUserMessageRow";
 import {
   AssistantTimelineRow,
@@ -542,6 +545,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const [expandedAttemptIds, setExpandedAttemptIds] = useState<ReadonlySet<RunAttemptId>>(
     () => listState.rememberedPosition?.disclosures?.attempts ?? new Set(),
   );
+  const [expandedLaneIds, setExpandedLaneIds] = useState<ReadonlySet<ThreadId>>(
+    () => listState.rememberedPosition?.disclosures?.lanes ?? new Set(),
+  );
   // A list that opens on a thread with find open takes the opening step below,
   // so the restore runs and releases follow once for find.
   const [positionedThreadKey, setPositionedThreadKey] = useState<string | null>(() =>
@@ -560,6 +566,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   let paintedRunFolds = runFolds;
   let paintedExpandedWorkGroupIds = expandedWorkGroupIds;
   let paintedExpandedAttemptIds = expandedAttemptIds;
+  let paintedExpandedLaneIds = expandedLaneIds;
   const identityChanged = listState.identity !== listIdentityKey;
   const { rememberedPosition, workGroupViewState } = identityChanged
     ? timelineListStateFor(listIdentityKey)
@@ -583,6 +590,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     setRunFolds(paintedRunFolds);
     setExpandedWorkGroupIds(paintedExpandedWorkGroupIds);
     setExpandedAttemptIds(paintedExpandedAttemptIds);
+    paintedExpandedLaneIds = rememberedPosition?.disclosures?.lanes ?? new Set();
+    setExpandedLaneIds(paintedExpandedLaneIds);
   }
   const citationThreadRef = parseScopedThreadKey(routeThreadKey);
   const openPullRequest = useOpenPrLink(citationThreadRef ?? undefined);
@@ -624,6 +633,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
       } else {
         next.add(attemptId);
       }
+      return next;
+    });
+  };
+
+  const onToggleLane = (threadId: ThreadId) => {
+    preserveDisclosurePosition(`lane-start:${threadId}`);
+    setExpandedLaneIds((existing) => {
+      const next = new Set(existing);
+      if (!next.delete(threadId)) next.add(threadId);
       return next;
     });
   };
@@ -777,7 +795,25 @@ const ConversationTimeline = memo(function ConversationTimeline({
     toolCallVisibility,
     revealedMessageId,
   });
-  const rows = useStableRows(rawRows, listIdentityKey);
+  const lanes = useTimelineLanes(citationThreadRef);
+  const revealedLaneEntryId = activeFindMatch?.entryId ?? citedEntry?.id;
+  const [laneRevealedFor, setLaneRevealedFor] = useState<string | undefined>();
+  if (laneRevealedFor !== revealedLaneEntryId) {
+    setLaneRevealedFor(revealedLaneEntryId);
+    const revealedEntry =
+      revealedLaneEntryId === undefined || lanes.length === 0
+        ? undefined
+        : timelineEntries.find((entry) => entry.id === revealedLaneEntryId);
+    const revealedLaneId =
+      revealedEntry?.kind === "message"
+        ? revealedEntry.projectedItem?.item.lane?.threadId
+        : undefined;
+    if (revealedLaneId !== undefined) {
+      setExpandedLaneIds((existing) => new Set(existing).add(revealedLaneId));
+    }
+  }
+  const stableRows = useStableRows(rawRows, listIdentityKey);
+  const rows = arrangeLaneRows(stableRows, lanes, paintedExpandedLaneIds);
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -1148,6 +1184,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             runs: paintedRunFolds,
             workGroups: paintedExpandedWorkGroupIds,
             attempts: paintedExpandedAttemptIds,
+            lanes: paintedExpandedLaneIds,
             workGroupState: workGroupViewState,
           },
         };
@@ -1527,6 +1564,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onForkFromRun,
     onToggleTurnFold,
     onToggleAttemptFold,
+    onToggleLane,
     onToggleWorkGroup,
     onToggleWorkEntry: (anchorKey) => preserveDisclosurePosition(anchorKey, true),
     onCancelWorktreeSetup: onCancelWorktreeSetup ?? null,
@@ -2134,6 +2172,7 @@ function getItemType(item: MessagesTimelineRow) {
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+  const laneThreadId = laneOfRow(row);
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isWorkLogEvent =
     row.kind === "event" &&
@@ -2163,6 +2202,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "worktree-setup" ||
                   row.kind === "context-compaction" ||
                   row.kind === "event" ||
+                  row.kind === "lane" ||
                   row.kind === "attempt-fold" ||
                   row.kind === "html-render" ||
                   row.kind === "sent-message" ||
@@ -2210,6 +2250,14 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
       {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
       {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
+      {laneThreadId === undefined ? null : (
+        <LaneChip
+          threadId={laneThreadId}
+          end={row.kind === "message" && row.message.role === "user"}
+        />
+      )}
+      {row.kind === "lane" ? <LaneTimelineRow row={row} /> : null}
+      {row.kind === "lane-working" ? <LaneWorkingTimelineRow /> : null}
       {row.kind === "message" && row.message.role === "user" ? <UserMessageRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "assistant" ? (
         <AssistantTimelineRow row={row} />

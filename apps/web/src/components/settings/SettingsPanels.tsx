@@ -1474,11 +1474,17 @@ export function ChatSettingsPanel() {
         <SettingsRow
           {...setting("follow-up-behavior")}
           description={
-            settings.sendShortcut === "mod-enter-multiline"
-              ? gt`Queue follow-ups while the agent runs or steer the current run. Press ${{ modifier: modifierLabel }} + Enter for single-line prompts or ${{ modifier: modifierLabel }} + Shift + Enter for multiline prompts to do the opposite for one message.`
-              : settings.sendShortcut === "mod-enter"
-                ? gt`Queue follow-ups while the agent runs or steer the current run. Press ${{ modifier: modifierLabel }} + Shift + Enter to do the opposite for one message.`
-                : gt`Queue follow-ups while the agent runs or steer the current run. Press ${{ modifier: modifierLabel }} + Enter to do the opposite for one message.`
+            settings.lanesEnabled
+              ? settings.sendShortcut === "mod-enter-multiline"
+                ? gt`Queue follow-ups while the agent runs or steer the current run. A queued follow-up opens a lane. Press ${{ modifier: modifierLabel }} + Enter for single-line prompts or ${{ modifier: modifierLabel }} + Shift + Enter for multiline prompts to do the opposite for one message.`
+                : settings.sendShortcut === "mod-enter"
+                  ? gt`Queue follow-ups while the agent runs or steer the current run. A queued follow-up opens a lane. Press ${{ modifier: modifierLabel }} + Shift + Enter to do the opposite for one message.`
+                  : gt`Queue follow-ups while the agent runs or steer the current run. A queued follow-up opens a lane. Press ${{ modifier: modifierLabel }} + Enter to do the opposite for one message.`
+              : settings.sendShortcut === "mod-enter-multiline"
+                ? gt`Queue follow-ups while the agent runs or steer the current run. Press ${{ modifier: modifierLabel }} + Enter for single-line prompts or ${{ modifier: modifierLabel }} + Shift + Enter for multiline prompts to do the opposite for one message.`
+                : settings.sendShortcut === "mod-enter"
+                  ? gt`Queue follow-ups while the agent runs or steer the current run. Press ${{ modifier: modifierLabel }} + Shift + Enter to do the opposite for one message.`
+                  : gt`Queue follow-ups while the agent runs or steer the current run. Press ${{ modifier: modifierLabel }} + Enter to do the opposite for one message.`
           }
           resetAction={
             settings.followUpBehavior !== DEFAULT_UNIFIED_SETTINGS.followUpBehavior ? (
