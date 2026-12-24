@@ -8163,6 +8163,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
                 : {};
             if (chance(0.5))
               add("command_execution", { input: "echo", output: "ok", exitCode: 0, ...owner });
+            else if (row % 9 === 0)
+              add("dynamic_tool", {
+                toolName: "mcp__t3-code__send_to_user",
+                input: {},
+                output: { sentMessage: "Posted" },
+                ...owner,
+              });
             else add("reasoning", { text: "", streaming: false, ...owner });
             // A reply deep in a stopped run: a page that ends on it has enough work below it
             // to fold, and only the stop request above it says that it does not.
@@ -8215,11 +8222,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         yield* sql`
           INSERT INTO orchestration_v2_projection_turn_items (
             turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
-            parent_item_id, ordinal, type, status, updated_at, payload_json
+            parent_item_id, ordinal, type, status, updated_at, inline_work_output,
+            payload_json
           )
           SELECT json_extract(value, '$.id'), ${threadId}, json_extract(value, '$.runId'),
             json_extract(value, '$.nodeId'), NULL, NULL, NULL, json_extract(value, '$.ordinal'),
-            json_extract(value, '$.type'), json_extract(value, '$.status'), ${nowIso}, value
+            json_extract(value, '$.type'), json_extract(value, '$.status'), ${nowIso},
+            json_extract(value, '$.type') = 'dynamic_tool', value
           FROM json_each(${encodeUnknownJsonString(items)})`;
 
         // Applying an event drops the thread's cached index, as each event of a run does, so
@@ -8297,7 +8306,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           for (let cursor: string | null = groupCursor; cursor !== null;)
             cursor = (yield* windowed(history(cursor, anchorId, false, "work"))).nextCursor;
         }
-        for (const view of ["messages", "activity"] as const) {
+        for (const view of ["messages", "activity", "answers"] as const) {
           for (const afterPosition of [-1, Math.floor(totalItems / 3), totalItems - 5])
             yield* windowed(timeline({ view, afterPosition, limit: 20 }));
           for (const beforePosition of [
