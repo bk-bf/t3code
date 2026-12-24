@@ -1976,6 +1976,8 @@ export const makeClaudeQueryRunner = (
         ...sdkOptions,
         ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
         env: {
+          // Newer models get no task list tools without it, and the details panel shows their list.
+          CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
           ...(sdkOptions.env ?? hostEnvironment),
           // The CLI would re-run a failed request by itself, then run the resume prompt as a second turn.
           ...(input.resume && !endsOnFailedRequest

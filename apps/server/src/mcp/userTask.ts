@@ -39,9 +39,7 @@ const loadThreadFindText = Effect.promise(() => import("@t3tools/shared/threadFi
 
 const renderText = Effect.fnUntraced(function* (text: string) {
   const { searchableMessageSegments } = yield* loadThreadFindText;
-  return (
-    searchableMessageSegments({ role: "assistant", text, streaming: false })?.join("\n") ?? ""
-  );
+  return searchableMessageSegments({ role: "assistant", text, streaming: false })?.join("\n") ?? "";
 });
 
 type ThreadContext = Effect.Success<ReturnType<typeof readThread<never>>>;
@@ -141,7 +139,9 @@ const preview = (text: string) => {
   return line.length <= PREVIEW_LENGTH ? line : `${line.slice(0, PREVIEW_LENGTH)}…`;
 };
 
-const statusOf = ({ closed }: UserTask) =>
+const statusOf = ({
+  closed,
+}: UserTask): "open" | "answered" | "dismissed by the user" | "closed" =>
   closed === undefined
     ? "open"
     : closed.by === "answer"
