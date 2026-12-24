@@ -9,15 +9,18 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ThreadId,
+  TurnItemId,
   type UserTask,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
@@ -71,12 +74,47 @@ const server = Effect.fn("userTaskTest.server")(function* (
     holdTurn: (turn) =>
       lastLine(turn.text).startsWith("work") ? Deferred.await(held) : Effect.void,
   });
+  const posts = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+  const latestTurn = yield* Ref.make<ProviderAdapter.ProviderAdapterTurnInput | undefined>(
+    undefined,
+  );
+  const postToUser = Effect.fnUntraced(function* (id: string, sentMessage: string) {
+    const turn = (yield* Ref.get(latestTurn))!;
+    const now = yield* DateTime.now;
+    yield* PubSub.publish(posts, {
+      type: "turn_item.updated",
+      driver: adapter.driver,
+      turnItem: {
+        id: TurnItemId.make(id),
+        threadId: turn.threadId,
+        runId: turn.runId,
+        nodeId: turn.rootNodeId,
+        providerThreadId: turn.providerThread.id,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: turn.runOrdinal * 100,
+        status: "completed",
+        title: null,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        type: "dynamic_tool",
+        toolName: "mcp__t3-code__send_to_user",
+        input: { message: sentMessage },
+        output: { sentMessage, message: "Shown to the user. Don't repeat it." },
+      },
+    });
+  });
   const forking = {
     ...adapter,
     openSession: (input) =>
       adapter.openSession(input).pipe(
         Effect.map((session) => ({
           ...session,
+          events: Stream.merge(session.events, Stream.fromPubSub(posts)),
+          startTurn: (turn) =>
+            Ref.set(latestTurn, turn).pipe(Effect.andThen(session.startTurn(turn))),
           forkThread: ({ sourceProviderThread, targetThreadId }) =>
             Effect.succeed({
               ...sourceProviderThread,
@@ -174,6 +212,7 @@ const server = Effect.fn("userTaskTest.server")(function* (
       ended,
       send,
       call,
+      postToUser,
       ask: (text: string) =>
         send(text).pipe(Effect.flatMap((messageId) => ended(messageId, "completed"))),
       startWork: send("work").pipe(Effect.flatMap((messageId) => ended(messageId, "running"))),
@@ -279,6 +318,34 @@ it.live("a task keeps its passage over a restart and closes on the user's answer
     const received = (yield* test.turns).at(-1)!.text;
     assert.include(received, "yes, delete it");
     assert.include(received, `your task "Delete the old cache?" (${task!.id}), now closed`);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a task points at a message posted in the same turn", () =>
+  Effect.gen(function* () {
+    const test = yield* server(yield* database);
+    yield* test.start;
+    yield* test.ask("again");
+    yield* test.startWork;
+    yield* test.postToUser("turn-item:posted", explanation);
+    const add = (title: string, quote: string, more: object = {}) =>
+      test.call({ action: "add", title, quote, ...more });
+
+    const added = yield* add("Delete?", "Should the old cache go?", { quoteEnd: "I delete it." });
+    assert.isFalse(added.failed, added.text);
+    const [task] = yield* test.tasks;
+    assert.strictEqual(task?.passage.messageId, "turn-item:posted");
+
+    const repeated = yield* add("Which", "Unrelated closing words.");
+    assert.include(repeated.text, "occurs in 2 messages");
+    for (const messageId of ["turn-item:posted", `message:${threadId}:1:assistant`]) {
+      assert.include(repeated.text, messageId);
+      const picked = yield* add("Which", "Unrelated closing words.", { messageId });
+      assert.isFalse(picked.failed, picked.text);
+    }
+
+    yield* test.send(citing(task!, "yes"));
+    assert.deepInclude((yield* test.tasks)[0]?.closed, { by: "answer" });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

@@ -117,7 +117,7 @@ const LaneOpenTool = Tool.make("t3_lane_open", {
 
 const UserTaskTool = Tool.make("t3_user_task", {
   description:
-    "Tasks for the user: what you need answered or done by them, shown beside this chat until closed. Each points at the passage of your message that explains it, so first write the full explanation as chat text, then `add` with a short `title` and `quote`: the passage's first sentence, copied. `quoteEnd`, its last words, marks everything between. `messageId` only when both occur in several messages. Never repeat the question in short form later; the task leads the user back to it. The user's answer closes a task and names it. `update` changes title or passage, `close` drops a settled one, `list` shows them, also after a compaction.",
+    "Tasks for the user: what you need answered or done by them, shown beside this chat until closed. Each points at the passage that explains it: first post it in full with `send_to_user`, unless an earlier reply has it, then `add` with a short `title` and `quote`: the passage's first sentence, copied. `quoteEnd`, its last words, marks everything between. `messageId` only when both occur in several messages. Never repeat the question in short form later; the task leads back to it. The user's answer closes a task and names it. `update` changes title or passage, `close` drops a settled one, `list` shows them, also after a compaction.",
   parameters: Schema.Struct({
     action: Schema.Literals(["add", "update", "close", "list"]),
     title: Schema.optional(UserTask.fields.title),

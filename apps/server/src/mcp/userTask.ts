@@ -1,6 +1,6 @@
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
-  type MessageId,
+  MessageId,
   OrchestratorMcpFailure,
   type ThreadId,
   type UserTask,
@@ -12,6 +12,7 @@ import {
   findPassages,
   wordText,
 } from "@t3tools/shared/assistantCitations";
+import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
@@ -53,11 +54,14 @@ const recentAnswers = Effect.fnUntraced(function* (
   let beforePosition = Number.POSITIVE_INFINITY;
   for (let read = 0; read < SEARCHED_MESSAGES; read += SEARCH_PAGE) {
     const page = yield* threads
-      .getTimelinePage(threadId, { limit: SEARCH_PAGE, beforePosition, view: "messages" })
+      .getTimelinePage(threadId, { limit: SEARCH_PAGE, beforePosition, view: "answers" })
       .pipe(Effect.mapError(unavailable));
     for (const { item } of page.items.toReversed()) {
       if (item.type === "assistant_message" && !answers.has(item.messageId)) {
         answers.set(item.messageId, item.text);
+      } else if (item.type === "dynamic_tool") {
+        const posted = sentMessageFromToolItem(item);
+        if (posted !== undefined) answers.set(MessageId.make(item.id), posted);
       }
     }
     const first = page.items[0];
@@ -130,7 +134,7 @@ const requirePassage = Effect.fnUntraced(function* (
   );
   if (Option.isSome(passage)) return passage.value;
   return yield* invalid(
-    `No message of yours in this thread contains this ${input.quoteEnd === undefined ? "quote" : "quote followed by this `quoteEnd`"}${input.messageId === undefined ? "" : ` under message ${input.messageId}`}. Write the explanation as chat text before the task and copy its words exactly; your thinking, tool calls and tool output cannot be quoted.`,
+    `No message of yours in this thread contains this ${input.quoteEnd === undefined ? "quote" : "quote followed by this `quoteEnd`"}${input.messageId === undefined ? "" : ` under message ${input.messageId}`}. Copy the words exactly, capitals too, from what you posted with \`send_to_user\` or from an earlier reply. Text you wrote before a tool call may be stored only as a summary, so post it first; your thinking and other tool calls cannot be quoted.`,
   );
 });
 
