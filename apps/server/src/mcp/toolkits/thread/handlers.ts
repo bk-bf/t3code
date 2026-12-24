@@ -31,6 +31,7 @@ import {
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import { openLaneFromAgent } from "../../openLane.ts";
+import { userTaskFromAgent } from "../../userTask.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
@@ -544,6 +545,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     }),
   ),
   t3_lane_open: McpToolAccess.writesThreads(() => [], openLaneFromAgent),
+  t3_user_task: McpToolAccess.actsAsCaller(userTaskFromAgent),
   t3_thread_group: writesThread((input) =>
     Effect.gen(function* () {
       yield* threadGroupsOn;
