@@ -1,4 +1,4 @@
-import type { MessageId, RunId } from "@t3tools/contracts";
+import type { MessageId, RunId, ThreadId } from "@t3tools/contracts";
 
 export interface TimelineRunObservation {
   readonly threadKey: string | null;
@@ -100,6 +100,7 @@ export interface RememberedTimelinePosition {
     readonly runs: ReadonlySet<RunId>;
     readonly workGroups: ReadonlySet<string>;
     readonly attempts: ReadonlySet<RunAttemptId>;
+    readonly lanes: ReadonlySet<ThreadId>;
     readonly workGroupState: {
       scrollPositions: Map<string, { readonly entryId: string; readonly offset: number }>;
       expandedEntries: Set<string>;

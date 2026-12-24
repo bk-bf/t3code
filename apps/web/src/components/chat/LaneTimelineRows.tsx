@@ -1,0 +1,128 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { ThreadId } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowRightIcon, ChevronDownIcon, GitMergeIcon } from "lucide-react";
+import { part, plural, T, useGT, useMessages } from "gt-react";
+import { use } from "react";
+
+import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
+import { useQuietThreadShellSelector } from "../../state/entities";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { formatDayAwareTimestamp } from "../../timestampFormat";
+import { LaneIcon, laneStatusLabel } from "./lanePresentation";
+import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
+
+function useOpenLane() {
+  const { activeThreadEnvironmentId } = use(TimelineRowCtx);
+  const navigate = useNavigate();
+  return (threadId: ThreadId) =>
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(scopeThreadRef(activeThreadEnvironmentId, threadId)),
+    });
+}
+
+export function LaneTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "lane" }> }) {
+  const { timestampFormat, onToggleLane } = use(TimelineRowCtx);
+  const gt = useGT();
+  const m = useMessages();
+  const openLane = useOpenLane();
+  const { lane, messageCount, expanded } = row;
+  const merged = !lane.open;
+  const Icon = merged ? GitMergeIcon : LaneIcon;
+  const time = formatDayAwareTimestamp(
+    merged && lane.mergedAt !== null ? lane.mergedAt : lane.openedAt,
+    timestampFormat,
+    undefined,
+    undefined,
+    m,
+  );
+  return (
+    <div className="border-t border-border pt-1">
+      <button
+        type="button"
+        data-lane-start={lane.threadId}
+        data-scroll-anchor-ignore
+        aria-expanded={merged ? expanded : undefined}
+        onClick={() => (merged ? onToggleLane(lane.threadId) : openLane(lane.threadId))}
+        className="group/lane flex w-full min-w-0 cursor-pointer select-none items-center gap-2 rounded-md py-1 text-start text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      >
+        <Icon
+          aria-hidden
+          className={cn(
+            "size-3.5 shrink-0",
+            merged ? "text-violet-600 dark:text-violet-300/90" : "text-icon-muted",
+          )}
+        />
+        <span
+          className="min-w-0 truncate font-medium text-foreground/80"
+          dir={textDirection(lane.title)}
+        >
+          {lane.title}
+        </span>
+        <span className="shrink-0 tabular-nums">
+          {merged ? gt`Merged ${{ time }}` : `${laneStatusLabel(lane.status, m)} · ${time}`}
+          {merged ? (
+            <span className="max-sm:hidden">
+              {" · "}
+              {gt`${plural(
+                { count: messageCount },
+                {
+                  one: part`${{ count: messageCount }} message`,
+                  other: part`${{ count: messageCount }} messages`,
+                },
+              )}`}
+            </span>
+          ) : null}
+        </span>
+        <span className="flex-1" />
+        {merged ? (
+          <ChevronDownIcon
+            aria-hidden
+            className={cn("size-3.5 shrink-0 transition-transform", !expanded && "-rotate-90")}
+          />
+        ) : (
+          <span className="inline-flex shrink-0 items-center gap-1 opacity-70 group-hover/lane:opacity-100">
+            {gt({ context: "verb, opens a lane" })`Open`}
+            <ArrowRightIcon aria-hidden className="size-3 rtl:rotate-180" />
+          </span>
+        )}
+      </button>
+    </div>
+  );
+}
+
+export function LaneWorkingTimelineRow() {
+  return (
+    <p className="ps-1 text-sm text-muted-foreground">
+      <T>Working…</T>
+    </p>
+  );
+}
+
+const selectTitle = (shell: { readonly title: string } | null) => shell?.title ?? null;
+
+export function LaneChip({ threadId, end }: { readonly threadId: ThreadId; readonly end: boolean }) {
+  const { activeThreadEnvironmentId } = use(TimelineRowCtx);
+  const gt = useGT();
+  const openLane = useOpenLane();
+  const title =
+    useQuietThreadShellSelector(scopeThreadRef(activeThreadEnvironmentId, threadId), selectTitle) ??
+    gt({ context: "a side chat that merges back" })`Lane`;
+  return (
+    <div className={cn("flex pb-1", end ? "justify-end" : "justify-start")}>
+      <button
+        type="button"
+        data-lane-chip={threadId}
+        onClick={() => openLane(threadId)}
+        className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border border-border px-2 py-0.5 text-2xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 sm:max-w-[80%]"
+      >
+        <LaneIcon aria-hidden className="size-3 shrink-0" />
+        <span className="truncate" dir={textDirection(title)}>
+          {title}
+        </span>
+      </button>
+    </div>
+  );
+}

@@ -157,6 +157,25 @@ export function threadCanSteer(
   });
 }
 
+export function threadTakesLanes(
+  projection: Pick<
+    Projection,
+    "thread" | "runs" | "attempts" | "providerTurns" | "turnItems"
+  > | null,
+  activeRunId: Run["id"] | null | undefined,
+): boolean {
+  if (projection === null || projection.thread.lineage.sideChat === true) return false;
+  const run = projection.runs.find((candidate) => candidate.id === activeRunId);
+  if (run === undefined || runStopRequested(projection, run.id)) return false;
+  return (
+    run.status === "starting" ||
+    (run.status === "running" &&
+      projection.providerTurns.some(
+        (turn) => turn.status === "running" && turn.runAttemptId === run.activeAttemptId,
+      ))
+  );
+}
+
 export function threadSupportsProviderHandoff(projection: Projection | null | undefined): boolean {
   if (projection == null) return false;
   const session = resolveThreadProviderSession(projection);

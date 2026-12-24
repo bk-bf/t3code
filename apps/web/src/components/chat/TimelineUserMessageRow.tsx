@@ -105,6 +105,7 @@ import {
 } from "./TimelineRowParts";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { SavedSecretChip } from "./SavedSecretChip";
+import { laneOfRow } from "./laneRows";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
 import {
   LONE_IMAGE_MIN_SIDE_PX,
@@ -492,8 +493,9 @@ function AutomationMessageRow({
 
   return (
     <div className="group flex flex-col items-end gap-1" data-user-message-attribution="automation">
-      {row.message.inputIntent === "steer" ||
-      row.message.inputIntent === "promoted_queued_to_steer" ? (
+      {!isLaneMessage(row) &&
+      (row.message.inputIntent === "steer" ||
+        row.message.inputIntent === "promoted_queued_to_steer") ? (
         <UserMessageIntentMarker
           intent={row.message.inputIntent}
           unread={row.projectedItem?.item.status === "pending"}
@@ -1154,6 +1156,7 @@ function UserTimelineRow({
       ) : null}
       {(row.message.inputIntent === "steer" ||
         row.message.inputIntent === "promoted_queued_to_steer") &&
+      !isLaneMessage(row) &&
       !row.continuesSteer ? (
         <UserMessageIntentMarker
           intent={row.message.inputIntent}
@@ -1385,6 +1388,9 @@ function UserTimelineRow({
     </div>
   );
 }
+
+const isLaneMessage = (row: Extract<TimelineRow, { kind: "message" }>) =>
+  row.message.opensLane === true || laneOfRow(row) !== undefined;
 
 const ACTIONS_REVEAL_CLASS_NAME =
   "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
