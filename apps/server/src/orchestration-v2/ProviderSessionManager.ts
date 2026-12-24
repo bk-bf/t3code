@@ -589,13 +589,6 @@ export const layerWithOptions = (
             Effect.map((settings) => settings.backgroundCompactionEnabled),
             Effect.orElseSucceed(() => false),
           );
-      // Read when a session opens; one opened before the switch gets its merges at the next turn.
-      const lanesEnabled = Option.isNone(serverSettings)
-        ? Effect.succeed(false)
-        : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.lanesEnabled),
-            Effect.orElseSucceed(() => false),
-          );
       // Read per turn, so the feedback instruction follows the setting without a restart.
       const agentFeedbackMode = Option.isNone(serverSettings)
         ? Effect.succeed("off" as const)
@@ -3785,9 +3778,7 @@ export const layerWithOptions = (
                     runtimePolicy: input.runtimePolicy,
                     promptSuggestions: promptSuggestionsEnabled,
                     backgroundCompaction: backgroundCompactionEnabled,
-                    ...((yield* lanesEnabled)
-                      ? { takeTurnContext: () => laneHub.takePart(input.threadId) }
-                      : {}),
+                    takeTurnContext: () => laneHub.takePart(input.threadId),
                     ...(input.resumeFromSession === undefined
                       ? {}
                       : { resumeFromSession: input.resumeFromSession }),
