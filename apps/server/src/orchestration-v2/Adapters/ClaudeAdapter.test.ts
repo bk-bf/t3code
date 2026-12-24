@@ -4172,7 +4172,8 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
         modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: "claude-haiku-4-5" },
         query: {
           sessionId: sourceId,
-          onForkSession: () => Effect.succeed({ sessionId: "77777777-7777-4777-8777-777777777777" }),
+          onForkSession: () =>
+            Effect.succeed({ sessionId: "77777777-7777-4777-8777-777777777777" }),
         },
       });
       yield* h.startTurn("Work");
@@ -6668,7 +6669,7 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
             outputTokens: queryExits ? 40 : 46,
             cachedInputTokens: queryExits ? 2000 : 11455,
             cacheCreationTokens: queryExits ? 500 : 2847,
-            ...(queryExits ? {} : { models: ["claude-sonnet-4-6"] }),
+            ...(queryExits ? {} : { models: ["claude-sonnet-4-6"], modelCalls: 1 }),
           });
         }
         assert.lengthOf(h.harness.terminals(), 1);
