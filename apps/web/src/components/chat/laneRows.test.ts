@@ -61,7 +61,7 @@ describe("arrangeLaneRows", () => {
     ]);
   });
 
-  it("shows a merged lane as one row until it is expanded", () => {
+  it("shows a merged lane as one row that unfolds without main messages inside it", () => {
     const collapsed = arrangeLaneRows(rows, [merged], new Set());
     expect(collapsed.map((row) => row.id)).toEqual(["main-1", "lane-start:lane", "main-2"]);
     expect(collapsed[1]).toMatchObject({ kind: "lane", messageCount: 2, expanded: false });
@@ -69,9 +69,9 @@ describe("arrangeLaneRows", () => {
       "main-1",
       "lane-start:lane",
       "ask",
-      "main-2",
       "reply",
       "lane-end:lane",
+      "main-2",
     ]);
   });
 });
