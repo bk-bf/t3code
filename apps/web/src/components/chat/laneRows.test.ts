@@ -6,11 +6,11 @@ import { arrangeLaneRows } from "./laneRows";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 
 const laneId = ThreadId.make("lane");
-const message = (id: string, lane?: ThreadId) =>
+const message = (id: string, lane?: ThreadId, createdAt = "2026-12-24T00:00:00.000Z") =>
   ({
     kind: "message",
     id,
-    createdAt: "2026-12-24T00:00:00.000Z",
+    createdAt,
     message: { id },
     projectedItem: { item: lane === undefined ? {} : { lane: { threadId: lane } } },
   }) as unknown as MessagesTimelineRow;
@@ -39,9 +39,26 @@ describe("arrangeLaneRows", () => {
     expect(arrangeLaneRows(plain, [lane], new Set())).toBe(plain);
   });
 
-  it("keeps an open lane's messages in time order under one start row", () => {
-    expect(arrange([lane])).toEqual(["main-1", "lane-start:lane", "ask", "main-2", "reply"]);
+  it("leaves an open lane's messages in time order without a row of its own", () => {
+    expect(arrange([lane])).toEqual(["main-1", "ask", "main-2", "reply"]);
     expect(arrange([{ ...lane, status: "running" }]).at(-1)).toBe("lane-working:lane");
+  });
+
+  it("places a lane message copied late where it was said", () => {
+    const copiedLate = [
+      message("ask", laneId, "2026-12-24T03:48:56.000Z"),
+      message("main", undefined, "2026-12-24T03:49:58.000Z"),
+      message("steer", undefined, "2026-12-24T03:50:18.000Z"),
+      message("before-steer", laneId, "2026-12-24T03:50:12.000Z"),
+      message("after-steer", laneId, "2026-12-24T03:50:21.000Z"),
+    ];
+    expect(arrangeLaneRows(copiedLate, [lane], new Set()).map((row) => row.id)).toEqual([
+      "ask",
+      "main",
+      "before-steer",
+      "steer",
+      "after-steer",
+    ]);
   });
 
   it("shows a merged lane as one row until it is expanded", () => {

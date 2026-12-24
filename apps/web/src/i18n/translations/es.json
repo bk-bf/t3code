@@ -9977,7 +9977,6 @@
   "555b6cd70adc9a09": [
     ["count", "plural", { "one": [["count"], " mensaje"], "other": [["count"], " mensajes"] }]
   ],
-  "780800fb80092938": "Abrir",
   "6c5d5b5321f75e55": "Lane",
   "4ded69266072369e": "Trabajando…",
   "2834164ed1e24fac": "Fin del lane",
