@@ -46,6 +46,7 @@ import { LANE_EVENTS_FILE } from "./laneEvents.ts";
 import { LaneHub, makeLaneHub } from "./LaneHub.ts";
 import * as LaneReactor from "./LaneReactor.ts";
 import { laneThreadIdFor } from "./laneRecord.ts";
+import { sumTurnTokens } from "./turnTokens.ts";
 
 const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 const mainId = ThreadId.make("thread:lanes-main");
@@ -542,3 +543,49 @@ it.effect("a message whose lane cannot open is queued instead", () =>
     );
   }).pipe(Effect.scoped),
 );
+
+it("a turn's tokens are the sum of its calls, with compactions apart", () => {
+  const usage = {
+    usageStatus: "complete",
+    usageScope: "main_agent",
+    hasSubagents: false,
+    modelCalls: 3,
+    inputTokens: 196_203,
+    cachedInputTokens: 152_421,
+    cacheCreationTokens: 43_776,
+    outputTokens: 1_402,
+  } as const;
+  const compacted = {
+    ...usage,
+    otherUsage: {
+      inputTokens: 367_458,
+      cachedInputTokens: 365_561,
+      cacheCreationTokens: 0,
+      outputTokens: 7_631,
+    },
+  };
+  const own = {
+    cacheReadTokens: 152_421,
+    cacheWriteTokens: 43_776,
+    uncachedInputTokens: 6,
+    outputTokens: 1_402,
+  };
+  assert.deepEqual(sumTurnTokens([{ turnTokenUsage: compacted }]), {
+    ...own,
+    calls: 3,
+    complete: true,
+    other: {
+      cacheReadTokens: 365_561,
+      cacheWriteTokens: 0,
+      uncachedInputTokens: 1_897,
+      outputTokens: 7_631,
+    },
+  });
+  assert.deepInclude(sumTurnTokens([{ turnTokenUsage: usage }, { turnTokenUsage: usage }]), {
+    cacheReadTokens: 304_842,
+    calls: 6,
+    other: null,
+  });
+  assert.deepInclude(sumTurnTokens([{ turnTokenUsage: usage }, {}]), { complete: false });
+  assert.isNull(sumTurnTokens([{}]));
+});

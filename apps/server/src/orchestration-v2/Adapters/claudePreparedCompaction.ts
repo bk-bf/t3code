@@ -550,11 +550,7 @@ export function claudeCompactedForkPoint(transcript: string, cursor: string): st
   const at = entries.findIndex((entry) => uuidOf(entry) === cursor);
   if (summary < 0 || at < 0 || entries.indexOf(chain[summary]!) < at) return undefined;
   let end = summary;
-  while (
-    field(chain[end + 1], "type") === "attachment" &&
-    !queuedCommand(chain[end + 1]!)
-  )
-    end++;
+  while (field(chain[end + 1], "type") === "attachment" && !queuedCommand(chain[end + 1]!)) end++;
   return uuidOf(chain[end]!);
 }
 
