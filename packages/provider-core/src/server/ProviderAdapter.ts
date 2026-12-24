@@ -677,6 +677,11 @@ export interface ProviderAdapterTurnInput {
   }) => Effect.Effect<number>;
 }
 
+/** The provider already began this turn itself, so it takes no prompt and drops added text. */
+export const isProviderStartedTurn = (
+  message: Pick<ProviderAdapterTurnMessage, "createdBy" | "creationSource">,
+) => message.createdBy === "agent" && message.creationSource === "provider";
+
 export type ProviderAdapterResumeTurnInput = Omit<
   ProviderAdapterTurnInput,
   "message" | "resume"
