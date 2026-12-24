@@ -113,13 +113,15 @@ const server = Effect.fn("userTaskTest.server")(function* (
           ...session,
           events: Stream.merge(session.events, Stream.fromPubSub(posts)),
           startTurn: (turn) =>
-            session.startTurn(turn).pipe(
-              Effect.tap(() =>
-                lastLine(turn.message.text).startsWith("work")
-                  ? Deferred.succeed(heldTurn, turn)
-                  : Effect.void,
+            session
+              .startTurn(turn)
+              .pipe(
+                Effect.tap(() =>
+                  lastLine(turn.message.text).startsWith("work")
+                    ? Deferred.succeed(heldTurn, turn)
+                    : Effect.void,
+                ),
               ),
-            ),
           forkThread: ({ sourceProviderThread, targetThreadId }) =>
             Effect.succeed({
               ...sourceProviderThread,
