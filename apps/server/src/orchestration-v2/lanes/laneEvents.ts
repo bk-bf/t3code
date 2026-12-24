@@ -77,7 +77,11 @@ interface LaneEventIds {
 
 export type LaneEvent = LaneEventIds &
   (
-    | { readonly event: "rerouted"; readonly mainRunMs: number | null }
+    | {
+        readonly event: "rerouted";
+        readonly mainRunMs: number | null;
+        readonly savingFiles: boolean;
+      }
     | { readonly event: "opened"; readonly openedBy: string; readonly openMs: number | null }
     | { readonly event: "lane_run_started" }
     | {
