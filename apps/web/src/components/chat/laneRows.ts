@@ -49,53 +49,44 @@ export function arrangeLaneRows(
 ): MessagesTimelineRow[] {
   if (lanes.length === 0) return copiedRows;
   const rows = placeLaneMessagesByTime(copiedRows);
-  const messageCounts = new Map<ThreadId, number>();
-  const lastRowIds = new Map<ThreadId, string>();
+  const laneRows = new Map<ThreadId, MessagesTimelineRow[]>();
   for (const row of rows) {
     const threadId = laneOfRow(row);
     if (threadId === undefined) continue;
-    messageCounts.set(threadId, (messageCounts.get(threadId) ?? 0) + 1);
-    lastRowIds.set(threadId, row.id);
+    const known = laneRows.get(threadId);
+    if (known === undefined) laneRows.set(threadId, [row]);
+    else known.push(row);
   }
-  if (messageCounts.size === 0) return rows;
+  if (laneRows.size === 0) return rows;
 
   const laneById = new Map(lanes.map((lane) => [lane.threadId, lane]));
-  const started = new Set<ThreadId>();
   return rows.flatMap((row, index): MessagesTimelineRow[] => {
     const threadId = laneOfRow(row);
     const lane = threadId === undefined ? undefined : laneById.get(threadId);
     if (threadId === undefined || lane === undefined) return [row];
-    const expanded = lane.open || expandedLaneIds.has(threadId);
-    const arranged: MessagesTimelineRow[] = [];
-    if (!lane.open && !started.has(threadId)) {
-      started.add(threadId);
-      arranged.push({
-        kind: "lane",
-        id: `lane-start:${threadId}`,
-        createdAt: row.createdAt,
-        lane,
-        messageCount: messageCounts.get(threadId) ?? 0,
-        expanded,
-        divided: rows[index - 1]?.kind === "message",
-      });
+    const messages = laneRows.get(threadId) ?? [row];
+    const { createdAt } = row;
+    if (lane.open) {
+      return lane.status === "running" && messages.at(-1) === row
+        ? [row, { kind: "lane-working", id: `lane-working:${threadId}`, createdAt }]
+        : [row];
     }
-    if (!expanded) return arranged;
-    arranged.push(lane.open ? row : unfoldedRow(row));
-    if (lane.open && lane.status === "running" && lastRowIds.get(threadId) === row.id) {
-      arranged.push({
-        kind: "lane-working",
-        id: `lane-working:${threadId}`,
-        createdAt: row.createdAt,
-      });
-    }
-    if (!lane.open && lastRowIds.get(threadId) === row.id) {
-      arranged.push({
-        kind: "lane-end",
-        id: `lane-end:${threadId}`,
-        createdAt: row.createdAt,
-        title: lane.title,
-      });
-    }
-    return arranged;
+    if (messages[0] !== row) return [];
+    const expanded = expandedLaneIds.has(threadId);
+    const start: MessagesTimelineRow = {
+      kind: "lane",
+      id: `lane-start:${threadId}`,
+      createdAt,
+      lane,
+      messageCount: messages.length,
+      expanded,
+      divided: rows[index - 1]?.kind === "message",
+    };
+    if (!expanded) return [start];
+    return [
+      start,
+      ...messages.map(unfoldedRow),
+      { kind: "lane-end", id: `lane-end:${threadId}`, createdAt, title: lane.title },
+    ];
   });
 }
