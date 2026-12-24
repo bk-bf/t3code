@@ -191,6 +191,7 @@ export function makeMainChatWatch<E>(deps: {
       mainThreadId: threadId,
       mainRunId: run.id,
       takesMerges: hub.takesMidTurn(threadId),
+      endedAt: DateTime.formatIso(item.completedAt ?? item.updatedAt),
     });
   };
 
