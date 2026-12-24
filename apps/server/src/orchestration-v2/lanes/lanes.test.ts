@@ -139,7 +139,11 @@ const setup = Effect.fn("lanesTest.setup")(function* (
     },
   } satisfies ProviderAdapter.ProviderAdapter["Service"];
   const layerDatabase = SqlitePersistence.layerMemory;
-  const layerSettings = ServerSettings.layerTest({ lanesEnabled });
+  const layerSettings = ServerSettings.layerTest({
+    promptSuggestionsEnabled: false,
+    responseStreamingMode: "turn",
+    lanesEnabled,
+  });
   const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "t3-lanes-" });
   const services = yield* LaneReactor.layer.pipe(
     Layer.provideMerge(
@@ -148,7 +152,7 @@ const setup = Effect.fn("lanesTest.setup")(function* (
         ProviderAdapterRegistry.layerFromAdapters([adapter]),
         {
           databaseLayer: layerDatabase,
-          settings: { lanesEnabled },
+          serverSettings: layerSettings,
           ...(options.holdFileSave === undefined
             ? {}
             : {
@@ -176,6 +180,7 @@ const setup = Effect.fn("lanesTest.setup")(function* (
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const eventSink = yield* EventSink.EventSinkV2;
     const reactor = yield* LaneReactor.LaneReactor;
+    const settings = yield* ServerSettings.ServerSettingsService;
     const files = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const { serverTracePath } = yield* ServerConfig.ServerConfig;
@@ -331,6 +336,7 @@ const setup = Effect.fn("lanesTest.setup")(function* (
           ),
         ),
       ),
+      switchLanesOn: settings.updateSettings({ lanesEnabled: true }),
       takeContext: (threadId: ThreadId) => contexts.get(threadId)?.(),
       main: projections.getThreadProjection(mainId),
       lane: (text: string) => laneThreadIdFor(MessageId.make(`message:${text}`)),
@@ -894,6 +900,30 @@ it.effect("with lanes off a message waits in the queue as before", () =>
     assert.deepInclude(
       (yield* test.events).find((event) => event.event === "lanes_off_answer"),
       answer,
+    );
+  }).pipe(Effect.scoped),
+);
+
+it.effect("an agent whose session opened with lanes off takes a lane at its next tool call", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(false);
+    const lane = test.lane("first");
+    assert.isUndefined(test.takeContext(mainId));
+    yield* test.switchLanesOn;
+
+    yield* test.send("first");
+    yield* test.turnRunning(lane);
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+
+    const parts = takeAll(() => test.takeContext(mainId));
+    assert.include(parts.join(""), "Answer to first");
+    yield* test.laneWas("first", "delivered");
+    assert.deepEqual(
+      (yield* test.events)
+        .filter((event) => event.event === "collapse_delivered")
+        .map((event) => [event.laneThreadId, event.route]),
+      [[lane, "tool_step"]],
     );
   }).pipe(Effect.scoped),
 );
