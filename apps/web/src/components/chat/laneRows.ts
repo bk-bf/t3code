@@ -51,6 +51,14 @@ export function arrangeLaneRows(
         createdAt: row.createdAt,
       });
     }
+    if (!lane.open && lastRowIds.get(threadId) === row.id) {
+      arranged.push({
+        kind: "lane-end",
+        id: `lane-end:${threadId}`,
+        createdAt: row.createdAt,
+        title: lane.title,
+      });
+    }
     return arranged;
   });
 }
