@@ -154,6 +154,7 @@ const make = Effect.gen(function* () {
   const endedRuns = new Set<RunId>();
   const startedRuns = new Set<RunId>();
   const steppedRuns = new Set<RunId>();
+  const compactingItems = new Set<TurnItemId>();
   const held = new Set<string>();
   const slowestCopyMs = new Map<ThreadId, number>();
 
@@ -466,6 +467,33 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const reportCompaction = Effect.fn("LaneReactor.reportCompaction")(function* (
+    item: Extract<OrchestrationV2TurnItem, { readonly type: "compaction" }>,
+  ) {
+    const running = item.status === "running" || item.status === "pending";
+    if (item.runId === null || (running && compactingItems.has(item.id))) return;
+    const run = yield* projections.getRun(item.threadId, item.runId);
+    if (run === undefined) return;
+    const event = {
+      ...ids(yield* projections.getThread(item.threadId), run),
+      afterFirstStep: steppedRuns.has(item.runId),
+    };
+    if (running) {
+      compactingItems.add(item.id);
+      return hub.record({ ...event, event: "compaction_started" });
+    }
+    compactingItems.delete(item.id);
+    const endedAt = item.completedAt ?? item.updatedAt;
+    hub.record({
+      ...event,
+      event: "compacted",
+      status: item.status === "completed" ? "completed" : "failed",
+      durationMs: Math.max(0, ms(endedAt) - ms(item.startedAt ?? endedAt)),
+      beforeTokens: item.beforeTokenCount ?? null,
+      afterTokens: item.afterTokenCount ?? null,
+    });
+  });
+
   const reportFirstOutput = Effect.fn("LaneReactor.reportFirstOutput")(function* (
     laneThreadId: ThreadId,
     runId: RunId,
@@ -507,6 +535,7 @@ const make = Effect.gen(function* () {
         case "turn-item.updated": {
           const item = event.payload;
           yield* reportFirstStep(item);
+          if (item.type === "compaction") return yield* reportCompaction(item);
           if (!isLaneMessage(item)) return;
           if (item.type === "assistant_message" && item.runId !== null && item.text.trim() !== "") {
             yield* reportFirstOutput(event.threadId, item.runId);

@@ -84,6 +84,15 @@ export type LaneEvent = LaneEventIds &
         readonly step: OrchestrationV2TurnItem["type"];
         readonly messageToFirstStepMs: number;
       }
+    | { readonly event: "compaction_started"; readonly afterFirstStep: boolean }
+    | {
+        readonly event: "compacted";
+        readonly status: "completed" | "failed";
+        readonly durationMs: number;
+        readonly beforeTokens: number | null;
+        readonly afterTokens: number | null;
+        readonly afterFirstStep: boolean;
+      }
     | { readonly event: "first_output"; readonly messageToFirstOutputMs: number }
     | {
         readonly event: "finished";
