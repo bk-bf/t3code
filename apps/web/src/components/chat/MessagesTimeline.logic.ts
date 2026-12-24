@@ -726,6 +726,7 @@ type MessagesTimelineRowContent =
       lane: ThreadLane;
       messageCount: number;
       expanded: boolean;
+      divided: boolean;
     }
   | {
       kind: "lane-working";
@@ -3397,7 +3398,12 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "lane": {
       const bl = b as typeof a;
-      return a.lane === bl.lane && a.messageCount === bl.messageCount && a.expanded === bl.expanded;
+      return (
+        a.lane === bl.lane &&
+        a.messageCount === bl.messageCount &&
+        a.expanded === bl.expanded &&
+        a.divided === bl.divided
+      );
     }
 
     case "lane-working":

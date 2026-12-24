@@ -24,7 +24,7 @@ export function arrangeLaneRows(
 
   const laneById = new Map(lanes.map((lane) => [lane.threadId, lane]));
   const started = new Set<ThreadId>();
-  return rows.flatMap((row): MessagesTimelineRow[] => {
+  return rows.flatMap((row, index): MessagesTimelineRow[] => {
     const threadId = laneOfRow(row);
     const lane = threadId === undefined ? undefined : laneById.get(threadId);
     if (threadId === undefined || lane === undefined) return [row];
@@ -39,6 +39,7 @@ export function arrangeLaneRows(
         lane,
         messageCount: messageCounts.get(threadId) ?? 0,
         expanded,
+        divided: rows[index - 1]?.kind === "message",
       });
     }
     if (!expanded) return arranged;
