@@ -54,6 +54,7 @@ describe("arrangeLaneRows", () => {
       "ask",
       "main-2",
       "reply",
+      "lane-end:lane",
     ]);
   });
 });
