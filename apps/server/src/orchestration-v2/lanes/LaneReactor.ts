@@ -18,6 +18,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
@@ -56,6 +57,7 @@ const isLaneMessage = (item: OrchestrationV2TurnItem): item is LaneMessage =>
 const ms = DateTime.toEpochMillis;
 
 const ALIVE_INTERVAL = Duration.minutes(5);
+const RELEASE_AFTER = Duration.minutes(1);
 
 const isDone = (item: LaneMessage) =>
   item.type === "user_message"
@@ -148,6 +150,7 @@ const make = Effect.gen(function* () {
   const hub = yield* LaneHub;
   const write = yield* makeLaneEventLog;
   const outputs = yield* Queue.unbounded<Effect.Effect<void>>();
+  const releases = yield* FiberMap.make<ThreadId>();
 
   const parentOfLane = new Map<ThreadId, ThreadId>();
   const mirrored = new Set<TurnItemId>();
@@ -448,6 +451,21 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  const release = (laneThreadId: ThreadId) =>
+    engine
+      .releaseFinishedLane(laneThreadId)
+      .pipe(
+        Effect.catchCause((cause) => failed(laneThreadId, "release")(cause).pipe(Effect.as(true))),
+      );
+
+  const releaseLater = (laneThreadId: ThreadId) =>
+    Effect.sleep(RELEASE_AFTER).pipe(
+      Effect.andThen(release(laneThreadId)),
+      Effect.repeat({ until: (released) => released }),
+      FiberMap.run(releases, laneThreadId),
+      Effect.asVoid,
+    );
+
   const reportRunStarted = Effect.fn("LaneReactor.reportRunStarted")(function* (
     run: OrchestrationV2Run,
   ) {
@@ -549,12 +567,15 @@ const make = Effect.gen(function* () {
         }
         case "thread.deleted":
           parentOfLane.delete(event.threadId);
-          return;
+          return yield* FiberMap.remove(releases, event.threadId);
         case "run.created":
         case "run.updated":
           turnTokens.see(event.payload);
           yield* reportRunStarted(event.payload);
-          return yield* syncLane(event.threadId);
+          yield* syncLane(event.threadId);
+          return yield* LIVE_RUN_STATUSES.has(event.payload.status)
+            ? FiberMap.remove(releases, event.threadId)
+            : releaseLater(event.threadId);
         case "runtime-request.updated":
         case "provider-thread.updated":
         case "thread.metadata-updated":
@@ -607,6 +628,7 @@ const make = Effect.gen(function* () {
                   finishToDeliveredMs: Math.max(0, ms(now) - merge.finishedAtMs),
                   queuedToDeliveredMs: Math.max(0, ms(now) - merge.queuedAtMs),
                 });
+                yield* release(merge.laneThreadId);
               }),
             );
           },
