@@ -365,11 +365,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         return (
           <>
             {props.userTasks.length > 0 ? (
-              <ThreadDetailsUserTasks
-                threadRef={activeThreadRef}
-                tasks={props.userTasks}
-                onAnswer={props.onAnswerUserTask}
-              />
+              <div className="border-b border-border/65">
+                <ThreadDetailsUserTasks
+                  threadRef={activeThreadRef}
+                  tasks={props.userTasks}
+                  onAnswer={props.onAnswerUserTask}
+                />
+              </div>
             ) : null}
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} />
