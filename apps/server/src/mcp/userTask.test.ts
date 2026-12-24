@@ -129,7 +129,7 @@ const server = Effect.fn("userTaskTest.server")(function* (
         Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>
       > = {},
     ) {
-      const messageId = options.messageId ?? MessageId.make(`message:${text}`);
+      const messageId = options.messageId ?? MessageId.make(`message:${text.slice(-24).trim()}`);
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make(`send:${messageId}`),
