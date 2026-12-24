@@ -149,7 +149,7 @@ export const makeLaneRouter = <E, E2, E3, E4>(deps: {
     const { providerTurns } = yield* projections.getThreadRecords(run.threadId, ["providerTurns"], {
       providerTurnAttemptIds: [run.activeAttemptId],
     });
-    return providerTurns.length === 0;
+    return providerTurns.every((turn) => turn.status === "pending");
   });
 
   const busyRun = Effect.fn("LaneRouter.busyRun")(function* (threadId: ThreadId) {
