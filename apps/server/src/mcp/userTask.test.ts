@@ -28,6 +28,7 @@ import {
 } from "../../testkit/CapturingCodexAdapter.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -115,6 +116,7 @@ const server = Effect.fn("userTaskTest.server")(function* (
   return yield* Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const threads = yield* ThreadManagementService.ThreadManagementService;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
     const mcp = yield* McpServer.McpServer;
     const ended = (messageId: MessageId, status: "running" | "completed") =>
       orchestrator.streamDomainEventsFrom(0).pipe(
@@ -192,6 +194,9 @@ const server = Effect.fn("userTaskTest.server")(function* (
       waiting: threads
         .getThreadShell(threadId)
         .pipe(Effect.map((shell) => shell?.openUserTaskCount)),
+      waitingWhenSettling: projections
+        .getSettlementCandidates(threadId)
+        .pipe(Effect.map(([candidate]) => candidate?.openUserTaskCount)),
       start: orchestrator.dispatch({
         type: "thread.create",
         commandId: CommandId.make("create"),
@@ -271,6 +276,7 @@ it.live("a task keeps its passage over a restart and closes on the user's answer
     const test = yield* server(path, { restarted: true });
     const [task] = yield* test.tasks;
     assert.strictEqual(yield* test.waiting, 1);
+    assert.strictEqual(yield* test.waitingWhenSettling, 1);
     const answerId = yield* test.send(citing(task!, "yes, delete it"));
     yield* test.ended(answerId, "completed");
     const [answered] = yield* test.tasks;
