@@ -45,6 +45,7 @@ import {
   ArrowRightLeftIcon,
   BotIcon,
   CornerDownRightIcon,
+  MessageCircleQuestionMarkIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
@@ -1673,6 +1674,32 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {openLanes}
       </SharedTooltipTrigger>
     ) : null;
+  const userTasks = thread.openUserTaskCount ?? 0;
+  const userTasksLabel = gt`${plural(
+    { count: userTasks },
+    {
+      one: part`${{ count: userTasks }} task for you`,
+      other: part`${{ count: userTasks }} tasks for you`,
+    },
+  )}`;
+  const userTasksBadge =
+    userTasks > 0 ? (
+      <SharedTooltipTrigger
+        render={
+          <span
+            role="img"
+            data-user-task-count={userTasks}
+            aria-label={userTasksLabel}
+            className="inline-flex shrink-0 items-center gap-1 text-xs text-indigo-600 tabular-nums dark:text-indigo-300/90"
+          />
+        }
+        side="top"
+        label={userTasksLabel}
+      >
+        <MessageCircleQuestionMarkIcon aria-hidden className="size-3.5 shrink-0" />
+        {userTasks}
+      </SharedTooltipTrigger>
+    ) : null;
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
@@ -2049,6 +2076,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : multiline ? (
               titleLineItems
             ) : null}
+            {userTasksBadge}
             {pinIndicator}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
@@ -2273,6 +2301,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
+              {userTasksBadge}
               {pinIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}

@@ -39,6 +39,7 @@ export interface PanelLayoutControlsProps {
   rightPanelUnavailableLabel?: string;
   onToggleTerminal: () => void;
   onToggleThreadPanel: () => void;
+  openUserTaskCount?: number;
   onToggleRightPanel: () => void;
 }
 
@@ -59,6 +60,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   rightPanelUnavailableLabel,
   onToggleTerminal,
   onToggleThreadPanel,
+  openUserTaskCount = 0,
   onToggleRightPanel,
 }: PanelLayoutControlsProps) {
   const gt = useGT();
@@ -74,6 +76,15 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       size="sm"
     >
       <SquareMenuIcon className="size-4" />
+      {openUserTaskCount > 0 && !threadPanelOpen ? (
+        <span
+          aria-hidden
+          data-open-user-tasks={openUserTaskCount}
+          className="absolute -end-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-indigo-600 px-1 text-3xs/3 font-medium text-white tabular-nums dark:bg-indigo-400 dark:text-black"
+        >
+          {openUserTaskCount}
+        </span>
+      ) : null}
     </Toggle>
   );
   const threadPanelControl = (
