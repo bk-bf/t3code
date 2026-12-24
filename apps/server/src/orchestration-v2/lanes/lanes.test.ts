@@ -44,6 +44,7 @@ import * as Orchestrator from "../Orchestrator.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import * as RuntimeLayer from "../runtimeLayer.ts";
+import * as CodexAdapterSupport from "../Adapters/CodexAdapterSupport.ts";
 import { claudeTurnContextHooks } from "../Adapters/claudeTurnContextHooks.ts";
 import { LANE_EVENTS_FILE } from "./laneEvents.ts";
 import { LaneHub, makeLaneHub } from "./LaneHub.ts";
@@ -60,8 +61,14 @@ const decodeLine = Schema.decodeUnknownEffect(
 
 const setup = Effect.fn("lanesTest.setup")(function* (
   lanesEnabled: boolean,
-  options: { readonly holdFileSave?: true } = {},
+  options: { readonly holdFileSave?: true; readonly processPerThread?: true } = {},
 ) {
+  const working = new Set<ThreadId>();
+  const processes: Array<{
+    readonly threadId: ThreadId;
+    readonly closed: Deferred.Deferred<void>;
+  }> = [];
+  const resumed: Array<ThreadId> = [];
   const filesSaved = yield* Deferred.make<void>();
   const providerStarted = yield* Deferred.make<void>();
   const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
@@ -78,13 +85,33 @@ const setup = Effect.fn("lanesTest.setup")(function* (
       return hold === undefined ? Effect.void : Deferred.await(hold);
     },
   });
+  const capabilities = {
+    ...CodexAdapterSupport.CodexProviderCapabilities,
+    sessions: {
+      ...CodexAdapterSupport.CodexProviderCapabilities.sessions,
+      supportsMultipleProviderThreadsPerSession: options.processPerThread === undefined,
+    },
+  };
+  const openProcess = Effect.fn("lanesTest.openProcess")(function* (threadId: ThreadId) {
+    const closed = yield* Deferred.make<void>();
+    processes.push({ threadId, closed });
+    yield* Effect.addFinalizer(() => Deferred.succeed(closed, undefined));
+  });
   const adapter = {
     ...base,
+    getCapabilities: () => Effect.succeed(capabilities),
     openSession: (input) => {
       if (input.takeTurnContext !== undefined) contexts.set(input.threadId, input.takeTurnContext);
       return base.openSession(input).pipe(
+        Effect.tap(() => openProcess(input.threadId)),
         Effect.map((session) => ({
           ...session,
+          providerSession: { ...session.providerSession, capabilities },
+          hasPendingBackgroundWork: Effect.sync(() => working.has(input.threadId)),
+          resumeThread: (resume) => {
+            resumed.push(input.threadId);
+            return session.resumeThread(resume);
+          },
           startTurn: (turn) =>
             (lastLine(turn.message.text) === "slow start"
               ? Deferred.await(providerStarted)
@@ -265,6 +292,10 @@ const setup = Effect.fn("lanesTest.setup")(function* (
       projections,
       eventSink,
       captured,
+      working,
+      processes: (threadId: ThreadId) =>
+        processes.filter((process) => process.threadId === threadId),
+      resumed,
       replies,
       until,
       send,
@@ -577,6 +608,69 @@ it.effect("a lane that ends after the agent waits for its next message and start
     assert.include(turn?.text, "Answer to first");
     assert.isTrue(turn?.text.endsWith("next"));
   }).pipe(Effect.scoped),
+);
+
+const closes = (process: { readonly closed: Deferred.Deferred<void> } | undefined) =>
+  process === undefined
+    ? Effect.succeed(false)
+    : Deferred.await(process.closed).pipe(
+        Effect.as(true),
+        Effect.timeoutOrElse({ duration: "20 seconds", orElse: () => Effect.succeed(false) }),
+        TestClock.withLive,
+      );
+
+it.effect(
+  "a finished lane closes its process unless work still runs in it, and resumes later",
+  () =>
+    Effect.gen(function* () {
+      const test = yield* setup(true, { processPerThread: true });
+      const first = test.lane("first");
+      const second = test.lane("second");
+      yield* test.send("first");
+      yield* test.send("second");
+      yield* test.turnRunning(first);
+      yield* test.turnRunning(second);
+
+      yield* test.release("first");
+      yield* test.laneWas("first", "collapsed");
+      assert.isFalse(yield* Deferred.isDone(test.processes(first)[0]!.closed));
+      yield* TestClock.adjust("61 seconds");
+      assert.isTrue(yield* closes(test.processes(first)[0]), "a minute after its last turn");
+
+      test.working.add(second);
+      yield* test.release("second");
+      yield* test.laneWas("second", "collapsed");
+      takeAll(() => test.takeContext(mainId));
+      yield* test.laneWas("second", "delivered");
+      yield* test.events;
+      assert.isFalse(yield* Deferred.isDone(test.processes(second)[0]!.closed));
+      test.working.delete(second);
+      yield* TestClock.adjust("61 seconds");
+      assert.isTrue(yield* closes(test.processes(second)[0]), "once its work ended");
+
+      const sendToFirst = (text: string) =>
+        test.send(text, { threadId: first, dispatchMode: { type: "start_immediately" } });
+      yield* sendToFirst("again");
+      yield* test.until(
+        (event) =>
+          event.type === "run.updated" &&
+          event.threadId === first &&
+          event.payload.ordinal === 2 &&
+          event.payload.status === "completed",
+      );
+      assert.equal(test.processes(first).length, 2);
+      assert.include(test.resumed, first);
+      const turns = (yield* Ref.get(test.captured)).filter((turn) => turn.threadId === first);
+      assert.deepEqual(
+        turns.map((turn) => turn.providerThreadId),
+        [turns[0]?.providerThreadId, turns[0]?.providerThreadId],
+      );
+      yield* test.idle;
+      takeAll(() => test.takeContext(mainId));
+      yield* test.events;
+      assert.isTrue(yield* closes(test.processes(first)[1]), "once its answer is merged");
+      assert.isFalse(yield* Deferred.isDone(test.processes(mainId)[0]!.closed));
+    }).pipe(Effect.scoped),
 );
 
 const mainTexts = (main: Effect.Success<Effect.Success<ReturnType<typeof setup>>["main"]>) =>
