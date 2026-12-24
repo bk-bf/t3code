@@ -4738,7 +4738,6 @@
   "bb66cd40a01d5c69": "Fusionado",
   "84fdcbfe7ba83d72": ["Fusionado ", ["time"]],
   "555b6cd70adc9a09": [["count", "plural", { "one": [["count"], " mensaje"], "other": [["count"], " mensajes"] }]],
-  "780800fb80092938": "Abrir",
   "6c5d5b5321f75e55": "Lane",
   "4ded69266072369e": "Trabajando…",
   "2834164ed1e24fac": "Fin del lane",

@@ -2220,7 +2220,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           row.kind === "assistant-meta"
           ? "group/assistant"
           : null,
-        laneThreadId !== undefined || row.kind === "lane-working"
+        row.kind === "message" && row.inUnfoldedLane
           ? "border-s-2 border-foreground/20 ps-3"
           : null,
       )}

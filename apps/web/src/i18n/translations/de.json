@@ -4908,7 +4908,6 @@
   "bb66cd40a01d5c69": "Zusammengeführt",
   "84fdcbfe7ba83d72": ["Zusammengeführt ", ["time"]],
   "555b6cd70adc9a09": [["count", "plural", { "one": [["count"], " Nachricht"], "other": [["count"], " Nachrichten"] }]],
-  "780800fb80092938": "Öffnen",
   "6c5d5b5321f75e55": "Lane",
   "4ded69266072369e": "Arbeitet…",
   "2834164ed1e24fac": "Ende der Lane",
