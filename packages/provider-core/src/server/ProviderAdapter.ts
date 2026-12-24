@@ -805,6 +805,7 @@ export interface ProviderAdapterForkThreadInput {
   readonly ownerNodeId?: NodeId;
   readonly modelSelection?: ModelSelection;
   readonly runtimePolicy?: ProviderAdapterRuntimePolicy;
+  readonly lane?: { readonly prepared?: ProviderAdapterPreparedCompaction };
 }
 
 /** A native compaction run on a copy of a session while the session kept working. */
