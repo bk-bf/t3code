@@ -37,6 +37,7 @@ import {
 } from "./claudeAutoMemoryRollback.ts";
 import {
   CLAUDE_COMPACTION_TITLE,
+  claudeCachedForkPoint,
   claudeCompactionCutPoint,
   claudeCopyOf,
   claudeCursorInTranscript,
@@ -16934,6 +16935,25 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             : undefined;
         });
 
+        const cachedLaneStart = Effect.fn("ClaudeAdapter.cachedLaneStart")(function* (
+          source: OrchestrationV2ProviderThread,
+          sourceNativeThreadId: string,
+          upToMessageId: string | undefined,
+        ) {
+          if (upToMessageId === undefined || source.nativeConversationHeadRef !== null)
+            return undefined;
+          const transcript = yield* readTranscript(sourceNativeThreadId).pipe(
+            Effect.orElseSucceed(() => undefined),
+          );
+          const cached =
+            transcript === undefined
+              ? undefined
+              : claudeCachedForkPoint(transcript.text, upToMessageId);
+          return cached === undefined
+            ? undefined
+            : { sessionId: sourceNativeThreadId, upToMessageId: cached };
+        });
+
         const discardPreparedCompaction = Effect.fn("ClaudeAdapter.discardPreparedCompaction")(
           function* (prepared: ProviderAdapter.ProviderAdapterPreparedCompaction) {
             if (prepared.nativeThreadId === prepared.sourceNativeThreadId) return;
@@ -18019,13 +18039,19 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               // A moved project still has its transcript under the original cwd.
               // Let the SDK find the session by ID within this Claude home.
               const start =
-                forkInput.lane !== undefined && laneCopyIsTooLarge(forkInput)
-                  ? yield* compactedLaneStart(
-                      sourceNativeThreadId,
-                      upToMessageId,
-                      forkInput.lane.prepared,
-                    )
-                  : undefined;
+                forkInput.lane === undefined
+                  ? undefined
+                  : laneCopyIsTooLarge(forkInput)
+                    ? yield* compactedLaneStart(
+                        sourceNativeThreadId,
+                        upToMessageId,
+                        forkInput.lane.prepared,
+                      )
+                    : yield* cachedLaneStart(
+                        forkInput.sourceProviderThread,
+                        sourceNativeThreadId,
+                        upToMessageId,
+                      );
               const { sessionId, ...forkOptions }: ForkSessionOptions & { sessionId: string } =
                 start ?? {
                   sessionId: sourceNativeThreadId,

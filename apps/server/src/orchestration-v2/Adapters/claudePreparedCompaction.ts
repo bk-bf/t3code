@@ -554,6 +554,42 @@ export function claudeCompactedForkPoint(transcript: string, cursor: string): st
   return uuidOf(chain[end]!);
 }
 
+export function claudeCachedForkPoint(transcript: string, cursor: string): string | undefined {
+  let answerId: string | undefined;
+  let before: unknown;
+  let end = transcript.length;
+  while (end > 0) {
+    const start = transcript.lastIndexOf("\n", end - 1) + 1;
+    const line = transcript.slice(start, end);
+    end = start - 1;
+    if (line.trim() === "") continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      if (start + line.length === transcript.length) continue;
+      return undefined;
+    }
+    if (typeof entry !== "object" || entry === null) return undefined;
+    const uuid = uuidOf(entry);
+    if (uuid === undefined || field(entry, "isSidechain") === true) continue;
+    if (uuid === cursor || isCompactionEntry(entry)) {
+      return uuid === before && uuid !== cursor ? uuid : undefined;
+    }
+    if (answerId === undefined) {
+      const id = messageIdOf(entry);
+      if (id === undefined || field(field(entry, "message"), "model") === "<synthetic>") continue;
+      if (isCompletedEntry(entry)) return uuid;
+      answerId = id;
+      before = field(entry, "parentUuid");
+    } else if (uuid === before) {
+      if (isChainEntry(entry) && messageIdOf(entry) !== answerId) return uuid;
+      before = field(entry, "parentUuid");
+    }
+  }
+  return undefined;
+}
+
 /** The entry copied from `sourceUuid` of `sourceSessionId`, when this transcript holds one. */
 export function claudeCopyOf(
   transcript: string,
