@@ -3683,6 +3683,122 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  const laneRecord = {
+    status: "open",
+    openedAt: DateTime.makeUnsafe("2026-12-23T00:00:00.000Z"),
+    collapsedAt: null,
+    collapsedThroughRunOrdinal: 0,
+    deliveredThroughRunOrdinal: 0,
+  } as const;
+
+  it.effect("a lane compacts at the model's window, its main chat at the configured one", () =>
+    Effect.gen(function* () {
+      const windowOf = Effect.fnUntraced(function* (lane: boolean) {
+        const h = yield* makeClaudeHarness({
+          settings: { ...DEFAULT_CLAUDE_SETTINGS, autoCompactWindow: "400000" },
+        });
+        yield* h.startTurn("Continue.", {
+          appThread: {
+            lineage: {
+              parentThreadId: ThreadId.make("thread-claude-main"),
+              relationshipToParent: "fork",
+              rootThreadId: ThreadId.make("thread-claude-main"),
+              ...(lane ? { sideChat: true, lane: laneRecord } : {}),
+            },
+          },
+        });
+        const settings = h.claude.openedInputs()[0]?.options.settings;
+        return typeof settings === "object"
+          ? settings.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW
+          : undefined;
+      });
+      assert.equal(yield* windowOf(true), "1000000");
+      assert.equal(yield* windowOf(false), "400000");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("a lane too large for its model starts from a compaction the main chat has", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-lane-" });
+      const projectDir = NodePath.join(configDir, "projects", "-workspace");
+      yield* fileSystem.makeDirectory(projectDir, { recursive: true });
+      const sourceId = "55555555-5555-4555-8555-555555555555";
+      const uuid = (index: number) => `eeeeeeee-0000-4000-8000-${String(index).padStart(12, "0")}`;
+      const row = (index: number, fields: object, parent: number | null = index - 1) =>
+        encodeJsonString({
+          uuid: uuid(index),
+          parentUuid: parent === null ? null : uuid(parent),
+          sessionId: sourceId,
+          isSidechain: false,
+          ...fields,
+        });
+      const beforeCompaction = [
+        row(1, { type: "user", message: { role: "user", content: "Work" } }, null),
+        row(2, { type: "assistant", message: { role: "assistant", content: [] } }),
+        row(3, { type: "user", message: { role: "user", content: "More work" } }),
+      ];
+      const compaction = [
+        row(4, { type: "system", subtype: "compact_boundary" }, null),
+        row(5, { type: "user", isCompactSummary: true, message: { role: "user", content: "S" } }),
+        row(6, { type: "attachment", attachment: { type: "skill_listing" } }),
+        row(7, { type: "assistant", message: { role: "assistant", content: [] } }),
+      ];
+      const h = yield* makeClaudeHarness({
+        environment: { CLAUDE_CONFIG_DIR: configDir },
+        runtimePolicy: { cwd: "/workspace" },
+        modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: "claude-haiku-4-5" },
+        query: {
+          sessionId: sourceId,
+          onForkSession: () => Effect.succeed({ sessionId: "77777777-7777-4777-8777-777777777777" }),
+        },
+      });
+      yield* h.startTurn("Work");
+      yield* h.claude.emitAll([
+        F.assistantText("Working.", { uuid: uuid(2) }),
+        F.result({ result: "Done." }),
+      ]);
+      yield* h.awaitTerminal(1);
+      const fork = Effect.fnUntraced(function* (
+        usedTokens: number,
+        rows: ReadonlyArray<string>,
+        lane?: NonNullable<ProviderAdapter.ProviderAdapterForkThreadInput["lane"]>,
+      ) {
+        yield* fileSystem.writeFileString(
+          NodePath.join(projectDir, `${sourceId}.jsonl`),
+          `${rows.join("\n")}\n`,
+        );
+        const turn = {
+          ...h.lastProviderTurn(),
+          tokenUsage: { usedTokens, updatedAt: "2026-12-23T00:00:00.000Z" },
+        };
+        yield* h.runtime.forkThread({
+          sourceProviderThread: h.lastProviderThread(),
+          sourceProviderTurns: [turn],
+          providerTurnId: turn.id,
+          targetThreadId: ThreadId.make("thread-claude-lane"),
+          ...(lane === undefined ? {} : { lane }),
+        });
+        const call = h.claude.forkCalls().at(-1)!;
+        return [call.sessionId, call.options.upToMessageId];
+      });
+      const prepared = {
+        nativeThreadId: "66666666-6666-4666-8666-666666666666",
+        sourceNativeThreadId: sourceId,
+        cutPoint: uuid(2),
+      };
+      const compacted = [...beforeCompaction, ...compaction];
+      assert.deepEqual(yield* fork(120_000, compacted, { prepared }), [sourceId, uuid(2)]);
+      assert.deepEqual(yield* fork(150_000, compacted), [sourceId, uuid(2)]);
+      assert.deepEqual(yield* fork(150_000, compacted, { prepared }), [sourceId, uuid(6)]);
+      assert.deepEqual(yield* fork(150_000, beforeCompaction, { prepared }), [
+        prepared.nativeThreadId,
+        undefined,
+      ]);
+      assert.deepEqual(yield* fork(150_000, beforeCompaction, {}), [sourceId, uuid(2)]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("removes a failed copy that only answered an inherited task notification", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
