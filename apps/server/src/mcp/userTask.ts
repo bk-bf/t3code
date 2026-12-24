@@ -126,7 +126,8 @@ const requirePassage = Effect.fnUntraced(function* (
   const passage = yield* findPassage(threads, threadIds, input).pipe(
     Effect.repeat({
       until: Option.isSome,
-      schedule: Schedule.both(Schedule.spaced("500 millis"), Schedule.recurs(4)),
+      schedule: Schedule.spaced("500 millis"),
+      times: 4,
     }),
   );
   if (Option.isSome(passage)) return passage.value;

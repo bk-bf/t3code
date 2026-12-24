@@ -56,7 +56,10 @@ const answers: Record<string, string> = {
 
 const lastLine = (text: string) => text.trim().split("\n").at(-1)!;
 
-const server = Effect.fn("userTaskTest.server")(function* (database: string) {
+const server = Effect.fn("userTaskTest.server")(function* (
+  database: string,
+  { restarted = false, lanesEnabled = false } = {},
+) {
   const held = yield* Deferred.make<void>();
   const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
   const adapter = makeCapturingCodexAdapter(turns, {
@@ -100,7 +103,8 @@ const server = Effect.fn("userTaskTest.server")(function* (database: string) {
         adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([forking]),
         providerRegistry: ProviderRegistry.layerEmpty,
         runEffectWorker: true,
-        settings: { lanesEnabled: true },
+        recoverOnStartup: restarted,
+        settings: { lanesEnabled },
       }),
     ),
     Layer.build,
@@ -261,7 +265,7 @@ it.live("a task keeps its passage over a restart and closes on the user's answer
       yield* test.ended(MessageId.make("message:work"), "completed");
     }).pipe(Effect.scoped);
 
-    const test = yield* server(path);
+    const test = yield* server(path, { restarted: true });
     const [task] = yield* test.tasks;
     assert.strictEqual(yield* test.waiting, 1);
     const answerId = yield* test.send(citing(task!, "yes, delete it"));
@@ -330,7 +334,7 @@ it.live("cancelling a queued answer leaves the task waiting", () =>
 
 it.live("a lane's task waits on the main chat, and an answer in the lane closes it", () =>
   Effect.gen(function* () {
-    const test = yield* server(yield* database);
+    const test = yield* server(yield* database, { lanesEnabled: true });
     yield* test.start;
     yield* test.ask("explain");
     yield* test.startWork;
