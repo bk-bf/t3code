@@ -28,6 +28,7 @@ import {
   MessageId,
   EnvironmentId,
   NodeId,
+  ForwardCompatibleArray,
   ForwardCompatibleUnion,
   ForwardCompatibleUnionArray,
   hasUnknownUnionTag,
@@ -56,6 +57,7 @@ import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
+import { UserTask, UserTaskChange } from "./userTasks.ts";
 import {
   OrchestrationSearchThreadsInput,
   OrchestrationSearchThreadsResult,
@@ -625,6 +627,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   /** Issues linked to this thread; optional so pre-linking servers still decode. */
   issues: Schema.optional(Schema.Array(ThreadIssueLink)),
+  /** What the agent waits for the user on: every open task and the last closed ones. */
+  userTasks: Schema.optional(ForwardCompatibleArray(UserTask)),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
@@ -781,9 +785,17 @@ export function withMessageSenderNote(
     readonly scheduledTaskId?: ScheduledTaskId | undefined;
     readonly senderThreadId?: ThreadId | undefined;
     readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
+    readonly context?: OrchestrationMessageContext | undefined;
   },
-  text: string,
+  sentText: string,
 ): string {
+  const answered = message.context?.answeredUserTasks ?? [];
+  const text =
+    answered.length === 0
+      ? sentText
+      : `${sentText}\n\n[T3 Code: this message answers ${answered
+          .map((task) => `your task ${JSON.stringify(task.title)} (${task.id})`)
+          .join(", ")}, now closed.]`;
   const agent = message.createdBy === "agent";
   const note =
     agent && message.linkedSender !== undefined
@@ -2778,6 +2790,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
   /** Guest messages waiting for the owner to send or dismiss. Absent from older servers. */
   pendingGuestMessageCount: Schema.optional(NonNegativeInt),
+  /** Tasks waiting for the user. Absent from servers without them. */
+  openUserTaskCount: Schema.optional(NonNegativeInt),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummary),
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
@@ -2874,6 +2888,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
     OrchestrationV2ThreadShell.fields.pendingRuntimeRequest,
   ),
   pendingGuestMessageCount: OrchestrationV2ThreadShell.fields.pendingGuestMessageCount,
+  openUserTaskCount: OrchestrationV2ThreadShell.fields.openUserTaskCount,
   latestVisibleMessage: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestVisibleMessage),
   latestUserMessageAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestUserMessageAt),
   latestUserAuthoredMessageAt: OrchestrationV2ThreadShell.fields.latestUserAuthoredMessageAt,
@@ -3720,6 +3735,12 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     toolOverrides: ThreadToolOverrides,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.user-task.update"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    change: UserTaskChange,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),
