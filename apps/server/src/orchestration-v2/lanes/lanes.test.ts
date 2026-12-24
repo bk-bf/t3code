@@ -62,6 +62,7 @@ const setup = Effect.fn("lanesTest.setup")(function* (
   options: { readonly holdFileSave?: true } = {},
 ) {
   const filesSaved = yield* Deferred.make<void>();
+  const providerStarted = yield* Deferred.make<void>();
   const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
   const holds = new Map<string, Deferred.Deferred<void>>();
   const replies = new Map<string, string>();
@@ -83,6 +84,11 @@ const setup = Effect.fn("lanesTest.setup")(function* (
       return base.openSession(input).pipe(
         Effect.map((session) => ({
           ...session,
+          startTurn: (turn) =>
+            (lastLine(turn.message.text) === "slow start"
+              ? Deferred.await(providerStarted)
+              : Effect.void
+            ).pipe(Effect.andThen(session.startTurn(turn))),
           rollbackThread: ({ providerThread }) =>
             Effect.succeed({ providerThread, messages: [], runtimeRequests: [] }),
           forkThread: ({ sourceProviderThread, targetThreadId }) =>
@@ -281,6 +287,7 @@ const setup = Effect.fn("lanesTest.setup")(function* (
             ),
           ),
         ),
+      startProvider: Deferred.succeed(providerStarted, undefined),
       saveFiles: Deferred.succeed(filesSaved, undefined).pipe(
         Effect.andThen(
           until(
@@ -566,6 +573,42 @@ it.effect("a short file save starts the main chat, and the message behind it ope
       "queued",
     );
     assert.deepEqual(mainTexts(main), ["build", "Answer to build", "first", "second"]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a turn that follows a stop is busy before its provider has started", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    yield* test.orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("stop-main"),
+      threadId: mainId,
+    });
+    yield* test.until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.threadId === mainId &&
+        event.payload.status === "interrupted",
+    );
+    yield* test.send("slow start");
+    yield* test.until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.threadId === mainId &&
+        event.payload.ordinal === 2 &&
+        event.payload.status === "running",
+    );
+    const starting = yield* test.main;
+    const attemptId = starting.runs[1]?.activeAttemptId;
+    assert.isFalse(starting.providerTurns.some((turn) => turn.runAttemptId === attemptId));
+
+    yield* test.send("first", { createdBy: "agent", creationSource: "mcp" });
+    yield* test.turnRunning(test.lane("first"));
+    assert.deepEqual(
+      (yield* test.main).runs.map((run) => run.status),
+      ["interrupted", "running"],
+    );
+    yield* test.startProvider;
   }).pipe(Effect.scoped),
 );
 
