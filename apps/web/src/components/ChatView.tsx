@@ -155,6 +155,7 @@ import {
   getUserQueuedThreadRuns,
   hasPendingMergeBack,
   threadCanSteer,
+  threadTakesLanes,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
@@ -1823,15 +1824,18 @@ export default function ChatView(props: ChatViewProps) {
   const steerableUnlessStopped =
     steerInput.activeRunId != null &&
     threadCanSteer(serverProjection, { ...steerInput, stopRequested: false });
+  const takesLanesUnlessStopped =
+    settings.lanesEnabled &&
+    !compactCommandIsActive &&
+    threadTakesLanes(serverProjection, steerInput.activeRunId);
   const stopRequestedRunIds = useThreadStructureValue(
-    steerableUnlessStopped ? routeThreadDetailRef : null,
+    steerableUnlessStopped || takesLanesUnlessStopped ? routeThreadDetailRef : null,
     selectStopRequestedRunIds,
   );
-  const canSteer = threadCanSteer(serverProjection, {
-    ...steerInput,
-    stopRequested:
-      steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
-  });
+  const stopRequested =
+    steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId);
+  const canSteer = threadCanSteer(serverProjection, { ...steerInput, stopRequested });
+  const takesLanes = takesLanesUnlessStopped && !stopRequested;
   const isWorking = deriveTimelineWorking({
     phase,
     isSendBusy,
@@ -4541,6 +4545,11 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 phase={phase}
                                 canSteer={canSteer}
+                                takesLanes={takesLanes}
+                                lanesAvailable={
+                                  settings.lanesEnabled &&
+                                  serverThreadShell?.lineage.sideChat !== true
+                                }
                                 canInterrupt={canInterruptRunningThread}
                                 isSendBusy={
                                   (isSendBusy && !sendQueuesBehindSetup) ||
