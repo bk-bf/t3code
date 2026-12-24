@@ -3,16 +3,20 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EventId,
   MessageId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2TurnItem,
   ProjectId,
   ProviderInstanceId,
+  TurnItemId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Quiescence from "@t3tools/shared/Quiescence";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -32,6 +36,7 @@ import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.t
 import * as ServerConfig from "../../config.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as EventSink from "../EventSink.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
@@ -93,6 +98,7 @@ const setup = Effect.fn("lanesTest.setup")(function* (lanesEnabled: boolean) {
   return yield* Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const eventSink = yield* EventSink.EventSinkV2;
     const reactor = yield* LaneReactor.LaneReactor;
     const files = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -148,6 +154,48 @@ const setup = Effect.fn("lanesTest.setup")(function* (lanesEnabled: boolean) {
       return yield* Effect.forEach(text.trim().split("\n"), (line) => decodeLine(line));
     });
 
+    const compact = Effect.fn("lanesTest.compact")(function* (
+      threadId: ThreadId,
+      status: "running" | "completed",
+      startedAt: DateTime.Utc,
+    ) {
+      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+      const run = runs.at(-1)!;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`compaction:${threadId}:${status}`),
+            type: "turn-item.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              id: TurnItemId.make(`compaction:${threadId}`),
+              threadId,
+              runId: run.id,
+              nodeId: run.rootNodeId,
+              providerThreadId: run.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1_000,
+              status,
+              title: null,
+              startedAt,
+              completedAt: status === "completed" ? now : null,
+              updatedAt: now,
+              type: "compaction",
+              driver: null,
+              ...(status === "completed"
+                ? { beforeTokenCount: 351_232, afterTokenCount: 42_048 }
+                : {}),
+            } satisfies OrchestrationV2TurnItem,
+          },
+        ],
+      });
+    });
+
     yield* orchestrator.dispatch({
       type: "thread.create",
       commandId: CommandId.make("create-main"),
@@ -173,6 +221,7 @@ const setup = Effect.fn("lanesTest.setup")(function* (lanesEnabled: boolean) {
       turnRunning,
       laneWas,
       events,
+      compact,
       idle: reactions.awaitIdle,
       release: (key: string) =>
         TestClock.adjust("1 second").pipe(
@@ -288,6 +337,37 @@ it.effect("two lanes answer a busy agent and collapse into its running turn", ()
     );
     assert.isTrue(events.every((event) => event.v === 1 && typeof event.time === "string"));
     assert.notInclude(JSON.stringify(events), "heron");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a lane that compacts before its first step says so and for how long", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    yield* test.send("first");
+    const lane = test.lane("first");
+    yield* test.turnRunning(lane);
+    const startedAt = yield* DateTime.now;
+    yield* test.compact(lane, "running", startedAt);
+    yield* TestClock.adjust("80 seconds");
+    yield* test.compact(lane, "completed", startedAt);
+    yield* test.idle;
+    const events = (yield* test.events).filter((event) => event.laneThreadId === lane);
+    assert.deepInclude(
+      events.find((event) => event.event === "compaction_started"),
+      { mainThreadId: mainId, afterFirstStep: false },
+    );
+    assert.deepInclude(
+      events.find((event) => event.event === "compacted"),
+      {
+        mainThreadId: mainId,
+        status: "completed",
+        durationMs: 80_000,
+        beforeTokens: 351_232,
+        afterTokens: 42_048,
+        afterFirstStep: false,
+      },
+    );
+    assert.notInclude(named(events, lane), "first_step");
   }).pipe(Effect.scoped),
 );
 

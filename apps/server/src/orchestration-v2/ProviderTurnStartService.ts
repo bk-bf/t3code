@@ -2504,6 +2504,10 @@ export const layer: Layer.Layer<
         session.hasPendingBackgroundWorkForThread?.(thread, { includeSubagents: true }) ??
         session.hasPendingBackgroundWork ??
         Effect.succeed(false);
+      const laneForkSource = (sourceId: OrchestrationV2ProviderThread["id"]) =>
+        backgroundCompactions
+          .ready(sourceId)
+          .pipe(Effect.map((ready) => (ready === undefined ? {} : { prepared: ready.prepared })));
       const loadProviderThread = Effect.gen(function* () {
         if (nativeForkTransfer !== undefined) {
           let sourceProjection = yield* projectionStore.getThreadRecords(
@@ -2573,6 +2577,9 @@ export const layer: Layer.Layer<
                   ? {}
                   : { providerTurnId: sourceProviderTurn.id }),
                 ...(sourceMessage === undefined ? {} : { message: sourceMessage }),
+                ...(projection.thread.lineage.lane === undefined
+                  ? {}
+                  : { lane: yield* laneForkSource(sourceProviderThread.id) }),
               }),
             );
             if (forked._tag === "Success") return forked.success;
