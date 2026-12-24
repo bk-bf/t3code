@@ -2,14 +2,15 @@ import type { AssistantCitation, ScopedThreadRef, UserTask } from "@t3tools/cont
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { MessageCircleQuestionMarkIcon, ReplyIcon, XIcon } from "lucide-react";
+import { useState } from "react";
 
 import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { textDirection } from "../../textDirection";
+import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { toastManager } from "../ui/toast";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS } from "./threadDetailsPanelStyles";
@@ -44,26 +45,37 @@ export function ThreadDetailsUserTasks({
       environmentId: threadRef.environmentId,
       input: { threadId: threadRef.threadId, change },
     });
+  const [dismissedId, setDismissedId] = useState<string | null>(null);
   const dismiss = async (task: UserTask) => {
     const result = await update({ type: "close", id: task.id, by: "user" });
-    if (result._tag !== "Success") return;
-    const toast = toastManager.add({
-      type: "success",
-      title: gt`Task dismissed`,
-      description: task.title,
-      actionProps: {
-        children: gt`Undo`,
-        onClick: () => {
-          toastManager.close(toast);
-          void update({ type: "reopen", id: task.id });
-        },
-      },
-    });
+    if (result._tag === "Success") setDismissedId(task.id);
   };
+  const undoId = tasks.some((task) => task.id === dismissedId) ? null : dismissedId;
+  if (tasks.length === 0 && undoId === null) return null;
 
   return (
-    <ThreadDetailsSection headingId="thread-details-user-tasks-heading" title={gt`Waiting for you`}>
+    <ThreadDetailsSection
+      headingId="thread-details-user-tasks-heading"
+      title={gt`Waiting for you`}
+      actions={
+        undoId === null ? undefined : (
+          <Button
+            variant="ghost-muted"
+            size="micro"
+            onClick={() => {
+              setDismissedId(null);
+              void update({ type: "reopen", id: undoId });
+            }}
+          >
+            {gt`Undo`}
+          </Button>
+        )
+      }
+    >
       <ul data-thread-details-user-task-list className="flex max-h-64 flex-col overflow-y-auto">
+        {tasks.length === 0 ? (
+          <li className="px-2.5 py-1 text-xs text-muted-foreground/60">{gt`All done`}</li>
+        ) : null}
         {tasks.map((task) => (
           <li key={task.id} className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
             <ThreadDetailsControl
