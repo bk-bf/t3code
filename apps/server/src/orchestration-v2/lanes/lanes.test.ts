@@ -477,6 +477,53 @@ it.effect("two lanes answer a busy agent and collapse into its running turn", ()
   }).pipe(Effect.scoped),
 );
 
+it.effect("a main chat's step stored late still says when its tool call ended", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    yield* test.send("first");
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+    const run = (yield* test.main).runs[0]!;
+    const endedAt = yield* DateTime.now;
+    yield* TestClock.adjust("6 minutes");
+    yield* test.eventSink.write({
+      events: [
+        {
+          id: EventId.make("late-step"),
+          type: "turn-item.updated",
+          threadId: mainId,
+          runId: run.id,
+          occurredAt: yield* DateTime.now,
+          payload: {
+            id: TurnItemId.make("late-step"),
+            threadId: mainId,
+            runId: run.id,
+            nodeId: run.rootNodeId,
+            providerThreadId: run.providerThreadId,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1_000,
+            status: "completed",
+            title: null,
+            startedAt: endedAt,
+            completedAt: endedAt,
+            updatedAt: endedAt,
+            type: "command_execution",
+            input: "pwd",
+          } satisfies OrchestrationV2TurnItem,
+        },
+      ],
+    });
+    yield* test.send("second");
+    yield* test.release("second");
+    yield* test.laneWas("second", "collapsed");
+    const step = (yield* test.events).find((event) => event.event === "main_step");
+    assert.deepInclude(step, { mainThreadId: mainId, endedAt: DateTime.formatIso(endedAt) });
+    assert.isTrue(String(step?.time) > DateTime.formatIso(endedAt));
+  }).pipe(Effect.scoped),
+);
+
 it.effect("a lane that compacts before its first step says so and for how long", () =>
   Effect.gen(function* () {
     const test = yield* setup(true);
