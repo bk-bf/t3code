@@ -15,6 +15,7 @@ Shared vocabulary across T3 Code. Architecture and lifecycle constraints belong 
 | Thread         | The durable conversation and work history for a project. Survives provider process exits.          |
 | Turn           | One user-to-agent cycle (a run). Provider work can end before checkpoint and diff work settles.    |
 | Lane           | Beta: a side chat that answers for a busy agent and then joins its memory without starting a turn. |
+| User task      | A question an agent left for the user, with the passage of its answer that explains it.            |
 | T3 home        | The base data directory. Runtime state normally lives under its `userdata` directory.              |
 
 ## Orchestration
