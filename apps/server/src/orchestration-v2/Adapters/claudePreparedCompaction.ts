@@ -659,6 +659,29 @@ export function claudeCompactedForkPoint(entries: Entries, cursor: string): stri
   return uuidOf(chain[end]!);
 }
 
+export function claudeCachedForkPoint(entries: Entries, cursor: string): string | undefined {
+  let answerId: string | undefined;
+  let before: unknown;
+  for (const entry of (entries ?? []).toReversed()) {
+    const uuid = uuidOf(entry);
+    if (uuid === undefined || field(entry, "isSidechain") === true) continue;
+    if (uuid === cursor || isCompactionEntry(entry)) {
+      return uuid === before && uuid !== cursor ? uuid : undefined;
+    }
+    if (answerId === undefined) {
+      const id = messageIdOf(entry);
+      if (id === undefined || field(field(entry, "message"), "model") === "<synthetic>") continue;
+      if (isCompletedEntry(entry)) return uuid;
+      answerId = id;
+      before = field(entry, "parentUuid");
+    } else if (uuid === before) {
+      if (isChainEntry(entry) && messageIdOf(entry) !== answerId) return uuid;
+      before = field(entry, "parentUuid");
+    }
+  }
+  return undefined;
+}
+
 /** The entry copied from `sourceUuid` of `sourceSessionId`, when this transcript holds one. */
 export function claudeCopyOf(
   entries: Entries,
