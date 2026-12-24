@@ -149,7 +149,12 @@ import {
   WorkGroupToggleTimelineRow,
 } from "./TimelineWorkGroupRows";
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
-import { LaneChip, LaneTimelineRow, LaneWorkingTimelineRow } from "./LaneTimelineRows";
+import {
+  LaneChip,
+  LaneEndTimelineRow,
+  LaneTimelineRow,
+  LaneWorkingTimelineRow,
+} from "./LaneTimelineRows";
 import { arrangeLaneRows, laneOfRow } from "./laneRows";
 import { useTimelineLanes } from "../../state/lanes";
 import { UserMessageRow } from "./TimelineUserMessageRow";
@@ -2227,6 +2232,9 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           row.kind === "assistant-meta"
           ? "group/assistant"
           : null,
+        laneThreadId !== undefined || row.kind === "lane-working"
+          ? "border-s-2 border-foreground/20 ps-3"
+          : null,
       )}
       data-timeline-row-id={row.id}
       data-timeline-row-kind={row.kind}
@@ -2270,6 +2278,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       )}
       {row.kind === "lane" ? <LaneTimelineRow row={row} /> : null}
       {row.kind === "lane-working" ? <LaneWorkingTimelineRow /> : null}
+      {row.kind === "lane-end" ? <LaneEndTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "user" ? <UserMessageRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "assistant" ? (
         <AssistantTimelineRow row={row} />
