@@ -40,6 +40,7 @@ import {
   claudeCompactionCutPoint,
   claudeCopyOf,
   claudeCursorInTranscript,
+  claudeCompactedForkPoint,
   claudePreparedCompactionTail,
   detachClaudeCompactionTasks,
   isUnusedClaudeCompaction,
@@ -372,6 +373,10 @@ const CLAUDE_BACKGROUND_COMPACTION_TIMEOUT = "20 minutes";
 function isClaudeEnvTruthy(value: string | undefined): boolean {
   return value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 }
+
+const CLAUDE_LARGEST_AUTO_COMPACT_WINDOW = "1000000";
+
+const CLAUDE_LANE_START_TOKENS = 40_000;
 
 function claudeAutoCompactThreshold(autoCompactWindow: string, maxTokens: number | null) {
   const windowTokens = Number(autoCompactWindow);
@@ -15546,7 +15551,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
-            settings: adapterOptions.settings,
+            settings:
+              turnInput.appThread.lineage.lane === undefined
+                ? adapterOptions.settings
+                : {
+                    ...adapterOptions.settings,
+                    autoCompactWindow: CLAUDE_LARGEST_AUTO_COMPACT_WINDOW,
+                  },
             // Delegated threads have no one typing, so they never ask for suggestions.
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
@@ -16042,11 +16053,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               querySession.nativeThreadId,
               turnInput.appThread.title,
             );
-            const autoCompactWindow = yield* resolveAutoCompactWindow(
-              querySession.settingsCwd,
-              turnInput.modelSelection,
-              querySession.launchArgSettings,
-            );
+            const autoCompactWindow =
+              turnInput.appThread.lineage.lane === undefined
+                ? yield* resolveAutoCompactWindow(
+                    querySession.settingsCwd,
+                    turnInput.modelSelection,
+                    querySession.launchArgSettings,
+                  )
+                : "";
             const context: ActiveClaudeTurnContext = {
               input:
                 querySession.nativeThreadId === nativeThreadId
@@ -16876,6 +16890,45 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           },
           Effect.orElseSucceed(() => undefined),
         );
+
+        const laneCopyIsTooLarge = (forkInput: ProviderAdapter.ProviderAdapterForkThreadInput) => {
+          const selection = forkInput.modelSelection ?? input.modelSelection;
+          const window =
+            claudeReportedContextWindow(
+              reportedContextWindows,
+              compileClaudeModelSelection(selection, modelCatalog).apiModelId,
+            ) ?? claudeContextWindow(selection);
+          const copied = forkInput.sourceProviderTurns?.find(
+            (turn) => turn.id === forkInput.providerTurnId,
+          )?.tokenUsage?.usedTokens;
+          return (
+            window !== null &&
+            copied !== undefined &&
+            copied + CLAUDE_LANE_START_TOKENS >= window - CLAUDE_AUTO_COMPACT_RESERVE_TOKENS
+          );
+        };
+
+        const compactedLaneStart = Effect.fn("ClaudeAdapter.compactedLaneStart")(function* (
+          sourceNativeThreadId: string,
+          upToMessageId: string | undefined,
+          prepared: ProviderAdapter.ProviderAdapterPreparedCompaction | undefined,
+        ) {
+          const transcript =
+            upToMessageId === undefined
+              ? undefined
+              : yield* readTranscript(sourceNativeThreadId).pipe(
+                  Effect.orElseSucceed(() => undefined),
+                );
+          const compacted =
+            transcript === undefined
+              ? undefined
+              : claudeCompactedForkPoint(transcript.text, upToMessageId!);
+          if (compacted !== undefined)
+            return { sessionId: sourceNativeThreadId, upToMessageId: compacted };
+          return prepared?.sourceNativeThreadId === sourceNativeThreadId
+            ? { sessionId: prepared.nativeThreadId }
+            : undefined;
+        });
 
         const discardPreparedCompaction = Effect.fn("ClaudeAdapter.discardPreparedCompaction")(
           function* (prepared: ProviderAdapter.ProviderAdapterPreparedCompaction) {
@@ -17961,10 +18014,21 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     recordedCursor);
               // A moved project still has its transcript under the original cwd.
               // Let the SDK find the session by ID within this Claude home.
-              const forkOptions: ForkSessionOptions =
-                upToMessageId === undefined ? {} : { upToMessageId };
+              const start =
+                forkInput.lane !== undefined && laneCopyIsTooLarge(forkInput)
+                  ? yield* compactedLaneStart(
+                      sourceNativeThreadId,
+                      upToMessageId,
+                      forkInput.lane.prepared,
+                    )
+                  : undefined;
+              const { sessionId, ...forkOptions }: ForkSessionOptions & { sessionId: string } =
+                start ?? {
+                  sessionId: sourceNativeThreadId,
+                  ...(upToMessageId === undefined ? {} : { upToMessageId }),
+                };
               const forked = yield* queryRunner.forkSession({
-                sessionId: sourceNativeThreadId,
+                sessionId,
                 options: forkOptions,
                 environment: adapterOptions.environment,
                 threadId: forkInput.targetThreadId,
