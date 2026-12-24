@@ -449,7 +449,7 @@ export function layerWithRegistry<Error>(
             ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
         layerMcpProviderSessions,
         McpSessionRegistryTestkit.layer,
-        options.serverSettings ?? layerServerSettings,
+        options.serverSettings?.pipe(Layer.orDie) ?? layerServerSettings,
         layerServerConfig,
       ),
     ),
