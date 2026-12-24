@@ -9725,6 +9725,9 @@
     ]
   ],
   "1f7eedafdb6423d7": "Envoi du message",
+  "c06590e0275753c6": "Lane",
+  "dfe239608b7adb61": "Lane : activé",
+  "c582a18027ac98c6": "Lane : désactivé",
   "25c5ce0cd564a6eb": [["option"], " activé"],
   "e124560813bfaf77": [["option"], " désactivé"],
   "32cf7644d9c2ba41": "Par défaut",
@@ -9758,11 +9761,20 @@
   "1c536540feb64924": "Mettre à jour le message en file d’attente",
   "1649ccefd902d891": "Compacter et envoyer",
   "cafb1572aed1f86a": "Mettre le message en file d’attente",
+  "1b6f4ae4aaf16ba4": "Envoyer dans une lane",
   "5021defe00a6ff4a": "Réorienter avec ce message",
   "e192542627d83ad6": "Envoyer le message",
   "dfbb301a7642e809": "Environnement déconnecté",
   "a8ecaafbda7d8e05": "Mise à jour du message en file d’attente",
   "14d579e8d08575cc": "Envoi du message",
+  "d67197bf2db544b0": [
+    "Cliquez pour réorienter, ",
+    ["modifier"],
+    "-clic ou ",
+    ["shortcut"],
+    " pour ouvrir une lane"
+  ],
+  "7773e3bf7785c2e3": ["Cliquez pour réorienter, ", ["modifier"], "-clic pour ouvrir une lane"],
   "3faf4beb96e42f0d": [
     "Cliquez pour réorienter, ",
     ["modifier"],
@@ -9775,6 +9787,14 @@
     ["modifier"],
     "-clic pour mettre en file d’attente"
   ],
+  "af48ddb91463ea61": [
+    "Cliquez pour ouvrir une lane, ",
+    ["modifier"],
+    "-clic ou ",
+    ["shortcut"],
+    " pour réorienter"
+  ],
+  "b2f6ea8c5526cbde": ["Cliquez pour ouvrir une lane, ", ["modifier"], "-clic pour réorienter"],
   "1d299a360bcea728": [
     "Cliquez pour mettre en file d’attente, ",
     ["modifier"],
@@ -10021,6 +10041,15 @@
   "39aaa5d9fd739713": "Effacer",
   "ad422c0ee1a91555": "Couleur du trait",
   "e1f48e1e3fde408a": "Le dessin n'a pas pu être enregistré. Réessayez ou annulez.",
+  "1c86c1d5eb5b1eae": "Principal",
+  "bb66cd40a01d5c69": "Fusionnée",
+  "84fdcbfe7ba83d72": ["Fusionnée ", ["time"]],
+  "555b6cd70adc9a09": [
+    ["count", "plural", { "one": [["count"], " message"], "other": [["count"], " messages"] }]
+  ],
+  "780800fb80092938": "Ouvrir",
+  "6c5d5b5321f75e55": "Lane",
+  "4ded69266072369e": "En cours…",
   "a6acbdd310cb0a6e": "Associer une machine à cet environnement",
   "3b9e74970ae903b3": ["Associer ", ["target"], " à cet environnement"],
   "6f9afd26b0a99540": "Choisir une machine…",
@@ -11443,6 +11472,8 @@
   "46f3ce2313cc1fbf": "Associer au fil",
   "3891abbe6d922b98": "Dissocier du fil",
   "7e82ef7092c343b4": "(invité)",
+  "ca8dcd0ac8b7fc06": "En cours",
+  "53947523941dedbd": "Répondu",
   "c1a07f59c7c5db2e": "Relancez ou retirez les envois en échec avant d’enregistrer.",
   "bd992b8d589981a8": "Supervisé",
   "112aa42155af0019": "Demander avant les commandes et les modifications de fichiers.",
@@ -17657,7 +17688,10 @@
   "ccc1e5c173b087a2": "Barre latérale classique (regrouper par projet)",
   "163de303cac06994": "Dans la barre latérale, choisissez « Ajouter à un groupe… » ou « Déplacer vers un groupe… » (sous « Organiser » si présent). Les forks et les fils lancés par l’agent rejoignent automatiquement le groupe. Les sous-agents restent à part.",
   "2f50aa20dc2b1bf0": "Groupes de fils",
+  "e292ea6d6cbe879c": "Un message à un agent occupé reçoit sa réponse dans une discussion annexe, qui est ensuite fusionnée.",
   "5e44213d3518a6cd": "bêta groupe fils liés barre latérale machines ajouter à un groupe déplacer vers un groupe organiser par sujet projets forks sous-agents",
+  "b69f53414f541112": "Lanes",
+  "7f607a33aa42ad94": "bêta lanes discussion annexe agent occupé relance fusionner parallèle",
   "d15c3375b72fa1de": "Afficher les fils des dossiers sur deux lignes : le titre, puis les éléments que vous placez sur la carte de fil de la barre latérale dans Apparence.",
   "6601877529f4e924": "Lignes de dossier sur deux lignes",
   "ce10c93218c1a0df": "Teinte un groupe de fils et ses fils avec la couleur de l'icône du groupe.",
@@ -19312,6 +19346,23 @@
   "67684646fd3d0740": "Inclut aussi les skills dans le menu de commandes /. Les skills apparaissent toujours quand vous tapez $.",
   "5330d83faeb09d76": "Réinitialiser les skills dans le menu slash à la valeur par défaut",
   "35e215c75ee4d42c": "Relances",
+  "c0853c3440917379": [
+    "Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Une relance en file d’attente ouvre une lane. Appuyez sur ",
+    ["modifier"],
+    " + Enter pour les prompts sur une ligne ou sur ",
+    ["modifier"],
+    " + Shift + Enter pour les prompts multilignes afin de faire l’inverse pour un message."
+  ],
+  "f34842f383265dbe": [
+    "Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Une relance en file d’attente ouvre une lane. Appuyez sur ",
+    ["modifier"],
+    " + Shift + Enter pour faire l’inverse pour un message."
+  ],
+  "5487297ce1249a3b": [
+    "Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Une relance en file d’attente ouvre une lane. Appuyez sur ",
+    ["modifier"],
+    " + Enter pour faire l’inverse pour un message."
+  ],
   "1f17a69cfdc736ab": [
     "Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Appuyez sur ",
     ["modifier"],
@@ -21729,6 +21780,13 @@
         "one": [0, " sous-agent en cours"],
         "other": [0, " sous-agents en cours"]
       }
+    ]
+  ],
+  "b06732ed89da9449": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " lane ouverte"], "other": [["count"], " lanes ouvertes"] }
     ]
   ],
   "2e39e8c8279662d7": "Réveiller le fil maintenant",

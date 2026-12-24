@@ -6,14 +6,13 @@ import type { ReactNode } from "react";
 
 import { textDirection } from "~/textDirection";
 import { LaneIcon, laneStatusLabel } from "./lanePresentation";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
   THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS,
 } from "./threadDetailsPanelStyles";
 import { ThreadRelationshipIcon } from "./ThreadRelationshipIcon";
-
-const CURRENT_ROW_CLASS = "bg-black/[0.055]! dark:bg-white/[0.09]!";
 
 function LaneSwitcherRow(props: {
   readonly threadId: ThreadId;
@@ -27,27 +26,31 @@ function LaneSwitcherRow(props: {
 }) {
   const split = props.action != null;
   const control = (
-    <ThreadDetailsControl
-      size="sm"
-      variant="ghost"
-      part={split ? "primary" : "row"}
-      aria-current={props.current ? "page" : undefined}
-      data-lane-switcher-row={props.threadId}
-      className={props.current ? CURRENT_ROW_CLASS : undefined}
-      onClick={() => {
-        if (!props.current) props.onOpen(props.threadId);
-      }}
+    <SharedTooltipTrigger
+      side="left"
+      label={props.title}
+      render={
+        <ThreadDetailsControl
+          size="sm"
+          variant="ghost"
+          part={split ? "primary" : "row"}
+          current={props.current}
+          data-lane-switcher-row={props.threadId}
+          onClick={() => {
+            if (!props.current) props.onOpen(props.threadId);
+          }}
+        />
+      }
     >
       <ThreadRelationshipIcon fallbackIcon={props.icon} status={props.status} />
       <span
         className="min-w-0 flex-1 truncate text-left text-sm font-medium leading-4 text-foreground/85"
         dir={textDirection(props.title)}
-        title={props.title}
       >
         {props.title}
       </span>
       <span className="shrink-0 text-2xs text-muted-foreground">{props.trailing}</span>
-    </ThreadDetailsControl>
+    </SharedTooltipTrigger>
   );
   return (
     <li className="group relative flex h-8 items-center rounded-lg">
@@ -65,7 +68,11 @@ function LaneSwitcherRow(props: {
 }
 
 export function LaneSwitcher(props: {
-  readonly main: { readonly threadId: ThreadId; readonly title: string; readonly status: string | null };
+  readonly main: {
+    readonly threadId: ThreadId;
+    readonly title: string;
+    readonly status: string | null;
+  };
   readonly lanes: ReadonlyArray<ThreadLane>;
   readonly currentThreadId: ThreadId;
   readonly mainAction?: ReactNode;
@@ -95,9 +102,7 @@ export function LaneSwitcher(props: {
               icon={LaneIcon}
               status={lane.status}
               trailing={
-                lane.open
-                  ? laneStatusLabel(lane.status, m)
-                  : gt({ context: "lane status" })`Merged`
+                lane.open ? laneStatusLabel(lane.status, m) : gt({ context: "lane status" })`Merged`
               }
               current={lane.threadId === props.currentThreadId}
               onOpen={props.onOpen}

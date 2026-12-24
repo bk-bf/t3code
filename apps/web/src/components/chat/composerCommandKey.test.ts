@@ -22,6 +22,7 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
     routeKind: "draft",
     phase: "ready",
     canSteer: true,
+    opensLanes: false,
     followUpBehavior: "queue",
     isSoftwareKeyboardOpen: false,
     hasSoftwareKeyboard: false,
