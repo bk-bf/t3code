@@ -25,6 +25,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -262,6 +263,7 @@ const setup = Effect.fn("lanesTest.setup")(function* (
     return {
       orchestrator,
       projections,
+      eventSink,
       captured,
       replies,
       until,
@@ -313,6 +315,70 @@ const takeAll = (take: () => string | undefined) => {
 
 const named = (events: ReadonlyArray<Record<string, unknown>>, laneThreadId: ThreadId) =>
   events.filter((event) => event.laneThreadId === laneThreadId).map((event) => event.event);
+
+it.effect("a lane's answer is copied ahead of other chats' queued snapshots", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    const lane = test.lane("first");
+    yield* test.send("first");
+    yield* test.turnRunning(lane);
+
+    const snapshot = (threadId: string, id: number) => ({
+      type: "message.updated" as const,
+      message: { id: `${threadId}:${id}`, threadId },
+    });
+    const backlog = yield* Queue.unbounded<ReturnType<typeof snapshot>>();
+    const mainQueued = yield* Deferred.make<void>();
+    let stored = 0;
+    let mainStored = false;
+    let copied = false;
+    yield* Queue.offerAll(
+      backlog,
+      Array.from({ length: 200 }, (_, id) => snapshot("busy", id)),
+    );
+    yield* test.eventSink
+      .consumeProviderEvents(
+        Stream.fromQueue(backlog),
+        () =>
+          Effect.gen(function* () {
+            if (stored === 0) yield* Deferred.await(mainQueued);
+            stored++;
+            if (!copied && stored < 20_000)
+              yield* Queue.offer(backlog, snapshot("busy", 200 + stored));
+          }),
+        Effect.succeed(false),
+        Effect.succeed(true),
+      )
+      .pipe(Effect.forkScoped({ startImmediately: true }));
+    yield* test.eventSink
+      .consumeProviderEvents(
+        Stream.make(snapshot(mainId, 0)).pipe(Stream.concat(Stream.never)),
+        () =>
+          Effect.sync(() => {
+            mainStored = true;
+          }),
+        Effect.succeed(false),
+        Effect.succeed(true),
+        { threadId: mainId, delegated: true },
+      )
+      .pipe(Effect.forkScoped({ startImmediately: true }));
+    yield* TestClock.adjust(0);
+    yield* Deferred.succeed(mainQueued, undefined);
+    assert.isFalse(mainStored);
+
+    yield* test.release("first");
+    yield* test.until(
+      (event) =>
+        event.type === "turn-item.updated" &&
+        event.threadId === mainId &&
+        event.payload.type === "assistant_message" &&
+        event.payload.lane?.threadId === lane,
+    );
+    copied = true;
+    assert.isTrue(mainStored);
+    assert.isBelow(stored, 20_000);
+  }),
+);
 
 it.effect("two lanes answer a busy agent and collapse into its running turn", () =>
   Effect.gen(function* () {

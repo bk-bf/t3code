@@ -214,6 +214,7 @@ const make = Effect.gen(function* () {
         (yield* projections.getTurnItem({ threadId: parentThreadId, itemId: copy.id })) === null
       ) {
         yield* eventSink.write({
+          priority: "command",
           events: [
             {
               id: yield* idAllocator.allocate.event({ threadId: parentThreadId }),
