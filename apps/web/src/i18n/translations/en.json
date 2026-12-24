@@ -4189,7 +4189,6 @@
   "bb66cd40a01d5c69": "Merged",
   "84fdcbfe7ba83d72": ["Merged ", ["time"]],
   "555b6cd70adc9a09": [["count", "plural", { "one": [["count"], " message"], "other": [["count"], " messages"] }]],
-  "780800fb80092938": "Open",
   "6c5d5b5321f75e55": "Lane",
   "4ded69266072369e": "Working…",
   "2834164ed1e24fac": "End of lane",

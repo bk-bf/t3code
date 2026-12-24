@@ -720,6 +720,7 @@ type MessagesTimelineRowContent =
       groupedWithPrevious?: boolean;
       /** Set when the message above is a steer too, so the label shows once. */
       continuesSteer?: boolean;
+      inUnfoldedLane?: boolean;
     }
   | {
       kind: "lane";

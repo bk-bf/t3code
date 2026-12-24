@@ -4441,7 +4441,6 @@
   "bb66cd40a01d5c69": "Sammanfogad",
   "84fdcbfe7ba83d72": ["Sammanfogad ", ["time"]],
   "555b6cd70adc9a09": [["count", "plural", { "one": [["count"], " meddelande"], "other": [["count"], " meddelanden"] }]],
-  "780800fb80092938": "Öppna",
   "6c5d5b5321f75e55": "Lane",
   "4ded69266072369e": "Arbetar…",
   "2834164ed1e24fac": "Slut på lane",
