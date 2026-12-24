@@ -143,9 +143,7 @@ const preview = (text: string) => {
   return line.length <= PREVIEW_LENGTH ? line : `${line.slice(0, PREVIEW_LENGTH)}…`;
 };
 
-const statusOf = ({
-  closed,
-}: UserTask): "open" | "answered" | "dismissed by the user" | "closed" =>
+const statusOf = ({ closed }: UserTask): "open" | "answered" | "dismissed by the user" | "closed" =>
   closed === undefined
     ? "open"
     : closed.by === "answer"
