@@ -114,7 +114,12 @@ import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullR
 import { outputRequestProblem } from "./runOutput.ts";
 import { LaneHub } from "./lanes/LaneHub.ts";
 import { changeLane } from "./lanes/laneRecord.ts";
-import { laneParentRow, makeLaneRouter, RoutedLaneMessage } from "./lanes/LaneRouter.ts";
+import {
+  laneParentRow,
+  LIVE_RUN_STATUSES,
+  makeLaneRouter,
+  RoutedLaneMessage,
+} from "./lanes/LaneRouter.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { withoutParentSpan } from "../serverActivation.ts";
@@ -520,6 +525,10 @@ export interface OrchestratorV2Shape {
   readonly delegatedTaskResultPending: (
     childThreadId: ThreadId,
     taskId?: NodeId,
+  ) => Effect.Effect<boolean, OrchestratorProjectionError>;
+  /** Closes an idle lane's provider process. False when work in it still needs the process. */
+  readonly releaseFinishedLane: (
+    laneThreadId: ThreadId,
   ) => Effect.Effect<boolean, OrchestratorProjectionError>;
   readonly interruptRunFollowingRestart: (
     command: Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }>,
@@ -17361,6 +17370,80 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     };
   });
 
+  /** Under the thread's lock. False when a process was kept because something still needs it. */
+  const releaseUnusedSessions = Effect.fn("Orchestrator.releaseUnusedSessions")(function* (input: {
+    readonly thread: OrchestrationV2AppThread;
+    readonly providerThreads: OrchestrationV2ThreadProjection["providerThreads"];
+    readonly commandKey: string;
+    readonly reason: string;
+  }) {
+    const { providerSessions } = yield* projectionStore.getThreadRecords(input.thread.id, [
+      "providerSessions",
+    ]);
+    let released = true;
+    for (const session of providerSessions) {
+      // Shared processes unload their threads themselves; only a per-thread process lingers.
+      if (
+        session.status === "stopped" ||
+        session.status === "error" ||
+        session.capabilities.sessions.supportsMultipleProviderThreadsPerSession
+      )
+        continue;
+      // A native subagent that Claude resumed for its own finished background task is in
+      // no roster; closing now kills it mid-turn. A follow-up needs this process for its fork
+      // or installed summary. Idle expiry still applies to both.
+      if (
+        (yield* sessionHasBackgroundWork(session, input.providerThreads)) ||
+        (yield* backgroundCompactions.forFollowUp(session.id, input.thread.activeProviderThreadId))
+      ) {
+        released = false;
+        continue;
+      }
+      yield* dispatchWithReceiptEffect({
+        type: "provider-session.detach",
+        commandId: CommandId.make(`command:system:${input.commandKey}:${session.id}`),
+        threadId: input.thread.id,
+        providerSessionId: session.id,
+        reason: input.reason,
+      });
+    }
+    return released;
+  });
+
+  const releaseFinishedLane = Effect.fn("Orchestrator.releaseFinishedLane")(
+    function* (laneThreadId: ThreadId) {
+      const { thread, runs, providerThreads, runtimeRequests } =
+        yield* projectionStore.getThreadRecords(laneThreadId, [
+          "runs",
+          "providerThreads",
+          "runtimeRequests",
+        ]);
+      const last = runs.toSorted((left, right) => left.ordinal - right.ordinal).at(-1);
+      if (
+        thread.lineage.lane === undefined ||
+        thread.deletedAt !== null ||
+        last === undefined ||
+        runs.some((run) => LIVE_RUN_STATUSES.has(run.status))
+      )
+        return true;
+      if (
+        runtimeRequests.some((request) => request.status === "pending") ||
+        providerThreads.some((entry) => (entry.pendingBackgroundTasks ?? []).length > 0)
+      )
+        return false;
+      return yield* releaseUnusedSessions({
+        thread,
+        providerThreads,
+        commandKey: `lane-release:${last.id}`,
+        reason: "Lane finished.",
+      });
+    },
+    (effect, threadId) =>
+      threadDispatch
+        .withLock(threadId, effect)
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))),
+  );
+
   // A finished delegate otherwise keeps its provider process until the idle timeout. Callers hold
   // the parent lock; the child lock orders this after any follow-up that started a run meanwhile.
   const releaseFinishedDelegateSessions = Effect.fn("Orchestrator.releaseFinishedDelegateSessions")(
@@ -17378,38 +17461,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             child.providerThreads.some((thread) => (thread.pendingBackgroundTasks ?? []).length > 0)
           )
             return;
-          const { providerSessions } = yield* projectionStore.getThreadRecords(childThreadId, [
-            "providerSessions",
-          ]);
-          for (const session of providerSessions) {
-            // Shared processes unload their threads themselves; only a per-thread process lingers.
-            if (
-              session.status === "stopped" ||
-              session.status === "error" ||
-              session.capabilities.sessions.supportsMultipleProviderThreadsPerSession
-            )
-              continue;
-            // A native subagent that Claude resumed for its own finished background task is in
-            // no roster; closing now kills it mid-turn. The idle timer releases the process later.
-            if (yield* sessionHasBackgroundWork(session, child.providerThreads)) continue;
-            // A follow-up needs this process for its fork or installed summary. Idle expiry still applies.
-            if (
-              yield* backgroundCompactions.forFollowUp(
-                session.id,
-                child.thread.activeProviderThreadId,
-              )
-            )
-              continue;
-            yield* dispatchWithReceiptEffect({
-              type: "provider-session.detach",
-              commandId: CommandId.make(
-                `command:system:delegated-task-release:${resultRunId}:${session.id}`,
-              ),
-              threadId: childThreadId,
-              providerSessionId: session.id,
-              reason: "Delegated task finished.",
-            });
-          }
+          yield* releaseUnusedSessions({
+            thread: child.thread,
+            providerThreads: child.providerThreads,
+            commandKey: `delegated-task-release:${resultRunId}`,
+            reason: "Delegated task finished.",
+          });
         }),
       );
     },
@@ -20310,6 +20367,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     recoverDelegatedTask,
     cancelDelegatedTask,
     delegatedTaskResultPending,
+    releaseFinishedLane,
     interruptRunFollowingRestart,
     restartContinuationPending: Effect.fn("OrchestratorV2.restartContinuationPending")(
       function (run) {
