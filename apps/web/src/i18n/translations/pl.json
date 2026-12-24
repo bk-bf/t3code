@@ -11812,6 +11812,11 @@
   "cc79e9adf707d227": ["Źródła: ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": pozostało ", ["left"], "% na ", ["accounts"], " kontach"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
+  "b6985680078fcd23": "Zadanie zamknięte",
+  "a069b8e067b76254": "Czeka na Ciebie",
+  "0c74d1bfbb308dbd": "Odpowiedz",
+  "387d9be1bfff34f2": ["Odpowiedz na ", ["title"]],
+  "dab4344d7a6c0f1d": ["Zamknij ", ["title"]],
   "3484ce88f43275a5": "Clipboard API jest niedostępne podczas kopiowania żądania do administratora.",
   "2009fe299751c846": "Nie udało się skopiować żądania dla administratora do schowka.",
   "3dcd23340601462b": "Skopiowano żądanie",
@@ -23307,6 +23312,7 @@
       }
     ]
   ],
+  "ccbb88f35613c372": [["count", "plural", { "one": [["count"], " zadanie dla Ciebie"], "few": [["count"], " zadania dla Ciebie"], "many": [["count"], " zadań dla Ciebie"], "other": [["count"], " zadania dla Ciebie"] }]],
   "2e39e8c8279662d7": "Obudź wątek teraz",
   "a8f30f631e2b010e": "Oczekiwanie na synchronizację ze swoim środowiskiem",
   "374dac09151d4578": "Oczekujące",

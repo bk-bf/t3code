@@ -10783,6 +10783,11 @@
   "cc79e9adf707d227": ["De ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": queda un ", ["left"], " % entre ", ["accounts"], " cuentas"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
+  "b6985680078fcd23": "Tarea descartada",
+  "a069b8e067b76254": "Te esperan",
+  "0c74d1bfbb308dbd": "Responder",
+  "387d9be1bfff34f2": ["Responder a ", ["title"]],
+  "dab4344d7a6c0f1d": ["Descartar ", ["title"]],
   "3484ce88f43275a5": "La API del portapapeles no está disponible al copiar la solicitud de administrador.",
   "2009fe299751c846": "No se pudo copiar la solicitud de administrador al portapapeles.",
   "3dcd23340601462b": "Solicitud copiada",
@@ -21668,6 +21673,7 @@
       { "one": [["count"], " lane abierto"], "other": [["count"], " lanes abiertos"] }
     ]
   ],
+  "ccbb88f35613c372": [["count", "plural", { "one": [["count"], " tarea para ti"], "other": [["count"], " tareas para ti"] }]],
   "2e39e8c8279662d7": "Reactivar hilo ahora",
   "a8f30f631e2b010e": "Esperando para sincronizar con su entorno",
   "374dac09151d4578": "Pendiente",
