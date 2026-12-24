@@ -809,7 +809,7 @@ export interface ProjectionTimelinePageOptions {
   readonly beforePosition?: number;
   readonly itemId?: TurnItemId;
   readonly attachmentId?: string;
-  readonly view?: "messages" | "activity";
+  readonly view?: "messages" | "activity" | "answers";
   readonly limit: number;
 }
 export interface ProjectionTimelinePage {
@@ -12663,7 +12663,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const activity = options.view === "activity";
       const matches = activity
         ? allItems
-        : sql`FROM orchestration_v2_projection_turn_items
+        : options.view === "answers"
+          ? sql`FROM orchestration_v2_projection_turn_items
+            INDEXED BY orchestration_v2_projection_turn_items_window_ordinal_idx
+            WHERE thread_id = ${threadId} ${visible}
+              AND inline_work_output >= 0
+              AND (type = 'assistant_message'
+                OR (type = 'dynamic_tool' AND status = 'completed' AND inline_work_output = 1))`
+          : sql`FROM orchestration_v2_projection_turn_items
             INDEXED BY orchestration_v2_projection_turn_items_conversation_idx
             WHERE thread_id = ${threadId} ${visible}
               AND type NOT IN ${CONVERSATION_INDEX_EXCLUDED_TYPES}
@@ -12748,6 +12755,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           Effect.gen(function* () {
             // With crossed bounds or a zero-size backward page the two flags use different cursors.
             const { afterPosition = -1, beforePosition } = options;
+            const withWork = options.view === "answers";
             const local =
               options.attachmentId === undefined &&
               Number.isSafeInteger(options.limit) &&
@@ -12759,10 +12767,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   beforePosition > afterPosition &&
                   (beforePosition === Number.POSITIVE_INFINITY ||
                     Number.isSafeInteger(beforePosition))))
-                ? yield* openLocalTimeline(threadId)
+                ? yield* openLocalTimeline(threadId, withWork)
                 : null;
             const whole = Effect.gen(function* () {
-              const index = yield* readSnapshotTimelineIndex(threadId, false);
+              const index = yield* readSnapshotTimelineIndex(threadId, withWork);
               const attachmentOwners =
                 options.attachmentId === undefined
                   ? undefined
@@ -12777,12 +12785,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                         (row) => `${row.thread_id}:${row.turn_item_id}`,
                       ),
                     );
+              const isInView = ({ item }: TimelineIndexRow) => {
+                if (options.view === "activity") return true;
+                if (options.view === "answers") {
+                  return (
+                    item.type === "assistant_message" ||
+                    (item.type === "dynamic_tool" &&
+                      item.status === "completed" &&
+                      item.persistentOutput === true)
+                  );
+                }
+                return ["user_message", "assistant_message", "proposed_plan"].includes(item.type);
+              };
               const inView = index.visible
                 .map((row, position) => ({ ...row, position }))
                 .filter((row) =>
                   options.itemId === undefined
-                    ? options.view === "activity" ||
-                      ["user_message", "assistant_message", "proposed_plan"].includes(row.item.type)
+                    ? isInView(row)
                     : row.sourceItemId === options.itemId,
                 )
                 .filter(
