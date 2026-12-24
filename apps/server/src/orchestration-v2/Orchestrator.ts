@@ -20335,7 +20335,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // outside the locks its commit takes, so a fork right after a turn starts from that turn.
     if (
       (command.type === "thread.fork" || command.type === "thread.merge_back") &&
-      command.sourcePoint.type === "latest_stable"
+      command.sourcePoint.type === "latest_stable" &&
+      !(command.type === "thread.fork" && command.lane === true)
     ) {
       yield* awaitLatestRunCapture(command.sourceThreadId);
     }
@@ -20412,20 +20413,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     hasReceipt: (commandId) =>
       commandReceipts.getByCommandId(commandId).pipe(Effect.map(Option.isSome)),
     dispatch: dispatchUnrouted,
+    runSavingFiles: Effect.fnUntraced(function* (threadId) {
+      const { runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+        runStatuses: [],
+        includeLatestExecutedRun: true,
+      });
+      const latest = runs[0];
+      return latest !== undefined && (yield* awaitsCheckpointCapture(latest)) ? latest : undefined;
+    }),
+    awaitFilesSaved: (runId) => effectOutbox.awaitSettled(`effect:checkpoint.capture:${runId}`),
+  });
+  const laneRouting = yield* KeyedLock.make<ThreadId>();
+  const dispatchThroughLanes = Effect.fnUntraced(function* (
+    command: Extract<DispatchCommand, { readonly type: "message.dispatch" }>,
+  ) {
+    const laneThreadId = yield* laneRouter.route(command);
+    if (laneThreadId === undefined) return yield* dispatchUnrouted(command);
+    return yield* dispatchUnrouted(command).pipe(
+      Effect.provideService(RoutedLaneMessage, { messageId: command.messageId, laneThreadId }),
+      Effect.tapCause(laneRouter.recordFailed(command, laneThreadId)),
+    );
   });
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
     if (command.type === "thread.merge_back") {
       const collapse = yield* laneRouter.collapseInstead(command).pipe(mapDispatchError(command));
       return yield* dispatchUnrouted(collapse ?? command);
     }
-    const laneThreadId =
-      command.type === "message.dispatch" ? yield* laneRouter.route(command) : undefined;
-    if (command.type !== "message.dispatch" || laneThreadId === undefined)
-      return yield* dispatchUnrouted(command);
-    return yield* dispatchUnrouted(command).pipe(
-      Effect.provideService(RoutedLaneMessage, { messageId: command.messageId, laneThreadId }),
-      Effect.tapCause(laneRouter.recordFailed(command, laneThreadId)),
-    );
+    if (command.type !== "message.dispatch") return yield* dispatchUnrouted(command);
+    return yield* (yield* laneRouter.considers(command))
+      ? laneRouting.withLock(command.threadId, dispatchThroughLanes(command))
+      : dispatchThroughLanes(command);
   });
 
   const interruptRunFollowingRestart: OrchestratorV2Shape["interruptRunFollowingRestart"] =

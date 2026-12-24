@@ -10,6 +10,7 @@ import {
   type OrchestrationV2TurnItem,
   ProjectId,
   ProviderInstanceId,
+  ProviderThreadId,
   TurnItemId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -19,6 +20,7 @@ import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -55,7 +57,11 @@ const decodeLine = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
 
-const setup = Effect.fn("lanesTest.setup")(function* (lanesEnabled: boolean) {
+const setup = Effect.fn("lanesTest.setup")(function* (
+  lanesEnabled: boolean,
+  options: { readonly holdFileSave?: true } = {},
+) {
+  const filesSaved = yield* Deferred.make<void>();
   const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
   const holds = new Map<string, Deferred.Deferred<void>>();
   const replies = new Map<string, string>();
@@ -74,7 +80,28 @@ const setup = Effect.fn("lanesTest.setup")(function* (lanesEnabled: boolean) {
     ...base,
     openSession: (input) => {
       if (input.takeTurnContext !== undefined) contexts.set(input.threadId, input.takeTurnContext);
-      return base.openSession(input);
+      return base.openSession(input).pipe(
+        Effect.map((session) => ({
+          ...session,
+          rollbackThread: ({ providerThread }) =>
+            Effect.succeed({ providerThread, messages: [], runtimeRequests: [] }),
+          forkThread: ({ sourceProviderThread, targetThreadId }) =>
+            Effect.succeed({
+              ...sourceProviderThread,
+              id: ProviderThreadId.make(`provider-thread:fork:${targetThreadId}`),
+              appThreadId: targetThreadId,
+              ownerNodeId: null,
+              nativeThreadRef: {
+                driver: base.driver,
+                nativeId: `native-fork:${targetThreadId}`,
+                strength: "strong" as const,
+              },
+              forkedFrom: null,
+              firstRunOrdinal: null,
+              lastRunOrdinal: null,
+            }),
+        })),
+      );
     },
   } satisfies ProviderAdapter.ProviderAdapter["Service"];
   const layerDatabase = SqlitePersistence.layerMemory;
@@ -85,7 +112,21 @@ const setup = Effect.fn("lanesTest.setup")(function* (lanesEnabled: boolean) {
       ProviderReplayHarness.layerWithRegistry(
         { name: "lanes" },
         ProviderAdapterRegistry.layerFromAdapters([adapter]),
-        { databaseLayer: layerDatabase, settings: { lanesEnabled } },
+        {
+          databaseLayer: layerDatabase,
+          settings: { lanesEnabled },
+          ...(options.holdFileSave === undefined
+            ? {}
+            : {
+                wrapProjectionStore: (store) => ({
+                  ...store,
+                  getCheckpointCaptureContext: (...args) =>
+                    Deferred.await(filesSaved).pipe(
+                      Effect.andThen(store.getCheckpointCaptureContext(...args)),
+                    ),
+                }),
+              }),
+        },
       ),
     ),
     Layer.provideMerge(
@@ -228,6 +269,28 @@ const setup = Effect.fn("lanesTest.setup")(function* (lanesEnabled: boolean) {
         TestClock.adjust("1 second").pipe(
           Effect.andThen(Deferred.succeed(holds.get(key)!, undefined)),
         ),
+      endTurn: (key: string) =>
+        TestClock.adjust("1 second").pipe(
+          Effect.andThen(Deferred.succeed(holds.get(key)!, undefined)),
+          Effect.andThen(
+            until(
+              (event) =>
+                event.type === "run.updated" &&
+                event.threadId === mainId &&
+                event.payload.status === "completed",
+            ),
+          ),
+        ),
+      saveFiles: Deferred.succeed(filesSaved, undefined).pipe(
+        Effect.andThen(
+          until(
+            (event) =>
+              event.type === "run.updated" &&
+              event.threadId === mainId &&
+              event.payload.checkpointId !== null,
+          ),
+        ),
+      ),
       takeContext: (threadId: ThreadId) => contexts.get(threadId)?.(),
       main: projections.getThreadProjection(mainId),
       lane: (text: string) => laneThreadIdFor(MessageId.make(`message:${text}`)),
@@ -393,6 +456,116 @@ it.effect("a lane that ends after the agent waits for its next message and start
     const turn = (yield* Ref.get(test.captured)).findLast((entry) => entry.threadId === mainId);
     assert.include(turn?.text, "Answer to first");
     assert.isTrue(turn?.text.endsWith("next"));
+  }).pipe(Effect.scoped),
+);
+
+const mainTexts = (main: Effect.Success<Effect.Success<ReturnType<typeof setup>>["main"]>) =>
+  main.turnItems
+    .toSorted((left, right) => left.ordinal - right.ordinal)
+    .flatMap((item) =>
+      item.type === "user_message" || item.type === "assistant_message" ? [item.text] : [],
+    );
+
+it.effect("messages open lanes while the files of the last turn are still being saved", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true, { holdFileSave: true });
+    yield* test.endTurn("build");
+    yield* TestClock.adjust("2 seconds");
+    yield* test.send("first");
+    yield* test.send("second");
+    for (const text of ["first", "second"]) yield* test.turnRunning(test.lane(text));
+    const saving = yield* test.main;
+    assert.deepEqual(
+      saving.runs.map((run) => [run.status, run.checkpointId]),
+      [["completed", null]],
+    );
+    const lane = (yield* Ref.get(test.captured)).find(
+      (turn) => turn.threadId === test.lane("first"),
+    );
+    assert.include(lane?.text, "Answer to build");
+
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+    yield* test.release("second");
+    yield* test.laneWas("second", "collapsed");
+    yield* test.saveFiles;
+    yield* test.send("next");
+    yield* test.until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.threadId === mainId &&
+        event.payload.ordinal === 2 &&
+        event.payload.checkpointId !== null,
+    );
+    yield* test.idle;
+    const after = yield* test.main;
+    assert.deepEqual(mainTexts(after), [
+      "build",
+      "Answer to build",
+      "first",
+      "second",
+      "Answer to first",
+      "Answer to second",
+      "next",
+      "Answer to next",
+    ]);
+    const rerouted = (yield* test.events).filter((event) => event.event === "rerouted");
+    assert.deepEqual(
+      rerouted.map((event) => event.savingFiles),
+      [true, true],
+    );
+
+    const [built, next] = after.runs;
+    const checkpointOf = (id: typeof built) =>
+      after.checkpoints.find((checkpoint) => checkpoint.id === id?.checkpointId)!;
+    assert.notEqual(built?.checkpointId, next?.checkpointId);
+    assert.isTrue(after.checkpoints.every((checkpoint) => checkpoint.status === "ready"));
+    const { id: checkpointId, scopeId } = checkpointOf(built);
+    yield* test.orchestrator.dispatch({
+      type: "checkpoint.rollback",
+      commandId: CommandId.make("restore-build"),
+      threadId: mainId,
+      scopeId,
+      checkpointId,
+      restoreFiles: false,
+    });
+    yield* test.until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.threadId === mainId &&
+        event.payload.status === "rolled_back",
+    );
+    const restored = yield* test.main;
+    assert.deepEqual(
+      restored.runs.map((run) => run.status),
+      ["completed", "rolled_back"],
+    );
+    const kept = restored.turnItems.filter((item) => item.runId === built?.id);
+    assert.sameMembers(
+      kept.flatMap((item) => (item.lane === undefined || !("text" in item) ? [] : [item.text])),
+      ["first", "second", "Answer to first", "Answer to second"],
+    );
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a short file save starts the main chat, and the message behind it opens a lane", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true, { holdFileSave: true });
+    yield* test.endTurn("build");
+    const first = yield* Effect.forkChild(test.send("first"), { startImmediately: true });
+    const second = yield* Effect.forkChild(test.send("second"), { startImmediately: true });
+    yield* test.saveFiles;
+    yield* Fiber.join(first);
+    yield* Fiber.join(second);
+    yield* test.turnRunning(test.lane("second"));
+    assert.isNull(yield* test.projections.findThread(test.lane("first")));
+    const main = yield* test.main;
+    assert.equal(main.runs[1]?.userMessageId, "message:first");
+    assert.notInclude(
+      main.runs.map((run) => run.status),
+      "queued",
+    );
+    assert.deepEqual(mainTexts(main), ["build", "Answer to build", "first", "second"]);
   }).pipe(Effect.scoped),
 );
 
