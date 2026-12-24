@@ -30,6 +30,7 @@ export type LaneFailureStage =
   | "mirror"
   | "collapse"
   | "deliver"
+  | "release"
   | "watch";
 
 export const TOOL_ITEM_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
