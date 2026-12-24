@@ -610,6 +610,46 @@ it.effect("a lane that ends after the agent waits for its next message and start
   }).pipe(Effect.scoped),
 );
 
+it.effect("a turn the provider started itself leaves a lane waiting for the next prompt", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    const lane = test.lane("first");
+    yield* test.send("first");
+    yield* test.turnRunning(lane);
+    yield* test.endTurn("build");
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+
+    const mainTurnEnded = (ordinal: number) =>
+      test.until(
+        (event) =>
+          event.type === "run.updated" &&
+          event.threadId === mainId &&
+          event.payload.ordinal === ordinal &&
+          event.payload.status === "completed",
+      );
+    const delivered = Effect.map(test.events, (events) =>
+      events.filter((event) => event.event === "collapse_delivered"),
+    );
+    yield* test.send("woke", { createdBy: "agent", creationSource: "provider" });
+    yield* mainTurnEnded(2);
+    assert.lengthOf(yield* delivered, 0);
+
+    yield* test.send("next");
+    yield* mainTurnEnded(3);
+    yield* test.laneWas("first", "delivered");
+    const turns = (yield* Ref.get(test.captured)).filter((turn) => turn.threadId === mainId);
+    assert.deepEqual(
+      turns.map((turn) => turn.text.includes("Answer to first")),
+      [false, false, true],
+    );
+    assert.deepEqual(
+      (yield* delivered).map((event) => [event.laneThreadId, event.route]),
+      [[lane, "turn_start"]],
+    );
+  }).pipe(Effect.scoped),
+);
+
 const closes = (process: { readonly closed: Deferred.Deferred<void> } | undefined) =>
   process === undefined
     ? Effect.succeed(false)

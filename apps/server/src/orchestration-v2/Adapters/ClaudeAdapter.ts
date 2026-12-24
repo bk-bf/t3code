@@ -5700,7 +5700,7 @@ function isClaudeActiveSteeringAbortResult(message: SDKResultMessage): boolean {
 function isClaudeProviderContinuationTurn(
   input: ProviderAdapter.ProviderAdapterTurnInput,
 ): boolean {
-  return input.message.createdBy === "agent" && input.message.creationSource === "provider";
+  return ProviderAdapter.isProviderStartedTurn(input.message);
 }
 
 function isClaudePromptEchoGatedFrame(message: SDKMessage): boolean {
