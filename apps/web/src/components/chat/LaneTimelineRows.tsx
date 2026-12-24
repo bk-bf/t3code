@@ -43,7 +43,7 @@ export function LaneTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "la
     m,
   );
   return (
-    <div className="border-t border-border pt-1">
+    <div className={cn(row.divided && "border-t border-border pt-1")}>
       <button
         type="button"
         data-lane-start={lane.threadId}
