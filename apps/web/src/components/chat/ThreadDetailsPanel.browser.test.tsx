@@ -9,6 +9,9 @@ import {
   type ScopedThreadRef,
   ThreadIssueLink,
   type ThreadPullRequestLink,
+  type AssistantCitation,
+  MessageId,
+  type UserTask,
   type VcsRef,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -192,6 +195,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
 
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { assistantCitationFromLocation } from "../../lib/assistantCitationNavigation";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
@@ -300,6 +304,8 @@ function Panel({
   forceNewWorktree = false,
   onMachines = false,
   withScripts = false,
+  userTasks = [],
+  onAnswerUserTask,
 }: {
   fixture: ReturnType<typeof setup>;
   draftId?: DraftId;
@@ -311,6 +317,8 @@ function Panel({
   forceNewWorktree?: boolean;
   onMachines?: boolean;
   withScripts?: boolean;
+  userTasks?: ReadonlyArray<UserTask>;
+  onAnswerUserTask?: (passage: AssistantCitation) => void;
 }) {
   const noop = () => {};
   const scriptResult = async () => ({ ok: true }) as never;
@@ -369,7 +377,15 @@ function Panel({
           onUpdateProjectScript={scriptResult}
           onDeleteProjectScript={scriptResult}
           usage={{} as never}
-          taskList={null}
+          taskList={
+            userTasks.length === 0
+              ? null
+              : ({
+                  steps: [{ id: "1", text: "Measure the frame times", status: "running" }],
+                } as never)
+          }
+          userTasks={userTasks}
+          onAnswerUserTask={onAnswerUserTask}
         />
       </ChatCanvasContext>
     </RegistryContext.Provider>
@@ -471,4 +487,60 @@ it("lists a linked issue when the project root is not a repository", async () =>
   await expect
     .element(page.getByRole("link", { name: "Issue PROJ-7: Linked from a plain folder" }))
     .toBeInTheDocument();
+});
+
+const userTask = (id: string, title: string): UserTask => ({
+  id,
+  title,
+  passage: {
+    messageId: MessageId.make(`message-${id}`),
+    text: `Why ${title}`,
+    start: 4,
+    end: 4 + `Why ${title}`.length,
+    prefix: "",
+    suffix: "",
+  },
+  createdAt: "2026-12-24T15:46:00.000Z",
+});
+
+it("lists what waits for the user above everything else, and opens the passage of the clicked task", async () => {
+  using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+  await using screen = await render(
+    <Panel
+      fixture={fixture}
+      userTasks={[userTask("a", "Merge the faster path?"), userTask("b", "Keep the old save?")]}
+      onAnswerUserTask={() => {}}
+    />,
+  );
+  const headings = page.getByRole("heading");
+  await expect.element(headings.first()).toHaveTextContent("Waiting for you");
+  await expect.element(page.getByText("Measure the frame times")).toBeVisible();
+
+  await page.getByRole("button", { name: "Keep the old save?", exact: true }).click();
+  await expect
+    .poll(() => assistantCitationFromLocation(screen.router!.state.location.href))
+    .toMatchObject({ ...threadRef, messageId: "message-b", text: "Why Keep the old save?" });
+});
+
+it("hands the passage of a task to the composer, and only to someone who may answer", async () => {
+  using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+  const onAnswer = vi.fn();
+  const tasks = [userTask("a", "Merge the faster path?")];
+  await using screen = await render(
+    <Panel fixture={fixture} userTasks={tasks} onAnswerUserTask={onAnswer} />,
+  );
+  await page.getByRole("button", { name: "Answer Merge the faster path?" }).click();
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
+    version: 1,
+    ...threadRef,
+    ...tasks[0]!.passage,
+  });
+
+  await screen.rerender(<Panel fixture={fixture} userTasks={tasks} />);
+  await expect
+    .element(page.getByRole("button", { name: "Merge the faster path?", exact: true }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: /^(Answer|Dismiss) / }))
+    .not.toBeInTheDocument();
 });
