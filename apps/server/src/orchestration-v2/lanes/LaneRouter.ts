@@ -13,6 +13,7 @@ import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import { firstLineTitle } from "../../mcp/firstLineTitle.ts";
 import { isNativeMaintenanceCommand } from "../CommandPolicy.ts";
@@ -26,6 +27,8 @@ type MergeBackCommand = Extract<
   OrchestrationV2ServerCommand,
   { readonly type: "thread.merge_back" }
 >;
+
+const SHORT_FILE_SAVE_MS = 2_000;
 
 /** Set around the dispatch of a message its lane already took: the parent chat only records it. */
 export const RoutedLaneMessage = Context.Reference<
@@ -123,7 +126,7 @@ export const laneParentRow = (input: {
  * Sends a message for a busy agent to a new lane. Returns the lane the message went to, or
  * undefined when the message should take its normal way, which every failure here falls back to.
  */
-export const makeLaneRouter = <E, E2>(deps: {
+export const makeLaneRouter = <E, E2, E3, E4>(deps: {
   readonly hub: ReturnType<typeof makeLaneHub>;
   readonly projections: Pick<
     ProjectionStoreV2Shape,
@@ -132,8 +135,22 @@ export const makeLaneRouter = <E, E2>(deps: {
   readonly lanesEnabled: Effect.Effect<boolean>;
   readonly hasReceipt: (commandId: CommandId) => Effect.Effect<boolean, E>;
   readonly dispatch: (command: OrchestrationV2ServerCommand) => Effect.Effect<unknown, E2>;
+  readonly runSavingFiles: (
+    threadId: ThreadId,
+  ) => Effect.Effect<OrchestrationV2Run | undefined, E3>;
+  readonly awaitFilesSaved: (runId: RunId) => Effect.Effect<void, E4>;
 }) => {
   const { hub, projections, dispatch } = deps;
+
+  const awaitsItsFirstTurn = Effect.fn("LaneRouter.awaitsItsFirstTurn")(function* (
+    run: OrchestrationV2Run,
+  ) {
+    if (run.activeAttemptId === null) return false;
+    const { providerTurns } = yield* projections.getThreadRecords(run.threadId, ["providerTurns"], {
+      providerTurnAttemptIds: [run.activeAttemptId],
+    });
+    return providerTurns.length === 0;
+  });
 
   const busyRun = Effect.fn("LaneRouter.busyRun")(function* (threadId: ThreadId) {
     const { runs, providerTurns } = yield* projections.getThreadRecords(
@@ -141,20 +158,39 @@ export const makeLaneRouter = <E, E2>(deps: {
       ["runs", "providerTurns"],
       { runStatuses: ["starting", "running"], runningProviderTurnsOnly: true },
     );
-    const run = runs.find(
-      (candidate) =>
-        candidate.status === "starting" ||
-        providerTurns.some((turn) => turn.runAttemptId === candidate.activeAttemptId),
-    );
+    const run =
+      runs.find(
+        (candidate) =>
+          candidate.status === "starting" ||
+          providerTurns.some((turn) => turn.runAttemptId === candidate.activeAttemptId),
+      ) ??
+      (yield* Effect.findFirst(runs, awaitsItsFirstTurn).pipe(Effect.map(Option.getOrUndefined)));
     if (run === undefined || (yield* projections.hasRunInterruptRequest(threadId, run.id)))
       return undefined;
     const prompt = yield* projections.getRunMessage(threadId, run.id);
     return prompt !== undefined && isNativeMaintenanceCommand(prompt) ? undefined : run;
   });
 
+  const occupiedRun = Effect.fn("LaneRouter.occupiedRun")(function* (threadId: ThreadId) {
+    const busy = yield* busyRun(threadId);
+    if (busy !== undefined) return busy;
+    const saving = yield* deps.runSavingFiles(threadId);
+    if (saving === undefined || saving.completedAt === null) return undefined;
+    const savingMs =
+      DateTime.toEpochMillis(yield* DateTime.now) - DateTime.toEpochMillis(saving.completedAt);
+    if (savingMs >= SHORT_FILE_SAVE_MS) return saving;
+    const saved = yield* deps
+      .awaitFilesSaved(saving.id)
+      .pipe(Effect.timeoutOption(SHORT_FILE_SAVE_MS - savingMs));
+    return Option.isNone(saved) ? saving : yield* busyRun(threadId);
+  });
+
+  const considers = (command: MessageCommand) =>
+    mayOpenLane(command) ? deps.lanesEnabled : Effect.succeed(false);
+
   const route = Effect.fn("LaneRouter.route")(
     function* (command: MessageCommand) {
-      if (!mayOpenLane(command) || !(yield* deps.lanesEnabled)) return undefined;
+      if (!(yield* considers(command))) return undefined;
       const laneThreadId = laneThreadIdFor(command.messageId);
       if (yield* deps.hasReceipt(command.commandId)) return undefined;
       const existing = yield* projections.findThread(laneThreadId);
@@ -172,7 +208,7 @@ export const makeLaneRouter = <E, E2>(deps: {
         if (command.senderThreadId === command.threadId || isLaneOf(sender?.lineage, thread.id))
           return undefined;
       }
-      const run = yield* busyRun(command.threadId);
+      const run = yield* occupiedRun(command.threadId);
       if (run === undefined) return undefined;
 
       const now = yield* DateTime.now;
@@ -237,6 +273,7 @@ export const makeLaneRouter = <E, E2>(deps: {
           run.startedAt === null
             ? null
             : DateTime.toEpochMillis(now) - DateTime.toEpochMillis(run.startedAt),
+        savingFiles: run.status === "completed",
       });
       const durationMs = DateTime.toEpochMillis(yield* DateTime.now) - DateTime.toEpochMillis(now);
       if (durationMs >= SLOW_LANE_STEP_MS)
@@ -299,7 +336,7 @@ export const makeLaneRouter = <E, E2>(deps: {
         }),
       );
 
-  return { route, collapseInstead, recordFailed };
+  return { considers, route, collapseInstead, recordFailed };
 };
 
 export const LIVE_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
