@@ -135,6 +135,8 @@ export interface EventSinkV2Shape {
     readonly moveTurnItemToEnd?: OrchestrationV2TurnItem["id"];
     /** Superseded provider-session.updated sequences deleted in the same transaction after insert. */
     readonly replaceProviderSessionSequences?: ReadonlyArray<number>;
+    /** A "command" has its thread's queued snapshots stored ahead of other threads' snapshots. */
+    readonly priority?: "command" | "background";
   }) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, EventSinkV2Error>;
   readonly writeWithEffects: (input: {
     /**
@@ -757,7 +759,11 @@ const layerBase: Layer.Layer<
       input: Parameters<EventSinkV2Shape["writeWithEffects"]>[0] &
         Pick<
           Parameters<EventSinkV2Shape["write"]>[0],
-          "moveTurnItemToEnd" | "skipUnchangedNode" | "decoded" | "replaceProviderSessionSequences"
+          | "moveTurnItemToEnd"
+          | "skipUnchangedNode"
+          | "decoded"
+          | "replaceProviderSessionSequences"
+          | "priority"
         >,
     ) {
       yield* Effect.annotateCurrentSpan({
@@ -822,6 +828,7 @@ const layerBase: Layer.Layer<
               projections,
             }),
             [event.threadId],
+            input.priority,
           );
         }
       }
@@ -898,6 +905,7 @@ const layerBase: Layer.Layer<
             }
             yield* publishStoredEvents(committed, outcomes);
           }),
+        input.priority,
       );
       return committed;
     });
