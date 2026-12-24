@@ -64,6 +64,12 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
   useAtomValue: (() => false) as never,
 }));
 
+vi.mock(import("../../state/lanes"), async (original) => ({
+  ...(await original()),
+  useLaneMainRef: (ref) => ref,
+  useTimelineLanes: () => [],
+}));
+
 vi.mock(import("../../state/entities"), () => ({
   useReopenedRemoteTasks: () => new Set(),
   useQuietThreadShell: ((ref: { environmentId: EnvironmentId; threadId: ThreadId } | null) =>
