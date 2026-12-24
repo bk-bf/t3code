@@ -3477,7 +3477,7 @@ export const layer: Layer.Layer<
             ...(pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff]),
           ];
           laneMerges =
-            compact || slashCommand
+            compact || slashCommand || ProviderAdapter.isProviderStartedTurn(turnInput.message)
               ? undefined
               : laneHub.takeAll(
                   projection.thread.id,
