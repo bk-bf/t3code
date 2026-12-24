@@ -4139,6 +4139,115 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("a lane starts where the main chat's latest call stored the conversation", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-lane-" });
+      const projectDir = NodePath.join(configDir, "projects", "-workspace");
+      yield* fileSystem.makeDirectory(projectDir, { recursive: true });
+      const sourceId = "55555555-5555-4555-8555-555555555555";
+      const uuid = (index: number) => `eeeeeeee-0000-4000-8000-${String(index).padStart(12, "0")}`;
+      const row = (index: number, fields: object, parent: number | null = index - 1) =>
+        encodeJsonString({
+          uuid: uuid(index),
+          parentUuid: parent === null ? null : uuid(parent),
+          sessionId: sourceId,
+          isSidechain: false,
+          ...fields,
+        });
+      const prompt = (index: number, parent?: null) =>
+        row(index, { type: "user", message: { role: "user", content: "Work" } }, parent);
+      const hookNote = (index: number, parent?: number) =>
+        row(index, { type: "attachment", attachment: { type: "hook_additional_context" } }, parent);
+      const answer = (index: number) =>
+        row(index, {
+          type: "assistant",
+          message: { id: `msg-${index}`, stop_reason: "end_turn", content: [] },
+        });
+      const call = (index: number, message: string) =>
+        row(index, {
+          type: "assistant",
+          message: {
+            id: message,
+            stop_reason: "tool_use",
+            content: [{ type: "tool_use", id: `tool-${index}`, name: "Bash", input: {} }],
+          },
+        });
+      const result = (index: number, tool: number) =>
+        row(
+          index,
+          {
+            type: "user",
+            message: {
+              role: "user",
+              content: [{ type: "tool_result", tool_use_id: `tool-${tool}`, content: "ok" }],
+            },
+          },
+          tool,
+        );
+      const h = yield* makeClaudeHarness({
+        environment: { CLAUDE_CONFIG_DIR: configDir },
+        runtimePolicy: { cwd: "/workspace" },
+        query: {
+          sessionId: sourceId,
+          onForkSession: () =>
+            Effect.succeed({ sessionId: "77777777-7777-4777-8777-777777777777" }),
+        },
+      });
+      yield* h.startTurn("Work");
+      yield* h.claude.emitAll([
+        F.assistantText("Done.", { uuid: uuid(2) }),
+        F.result({ result: "Done." }),
+      ]);
+      yield* h.awaitTerminal(1);
+      const cut = Effect.fnUntraced(function* (
+        rows: ReadonlyArray<string>,
+        options: { readonly lane?: false; readonly rewound?: true } = {},
+      ) {
+        yield* fileSystem.writeFileString(
+          NodePath.join(projectDir, `${sourceId}.jsonl`),
+          `${rows.join("\n")}\n`,
+        );
+        const turn = h.lastProviderTurn();
+        const source = h.lastProviderThread();
+        yield* h.runtime.forkThread({
+          sourceProviderThread:
+            options.rewound === undefined
+              ? source
+              : {
+                  ...source,
+                  nativeConversationHeadRef: {
+                    driver: source.driver,
+                    nativeId: uuid(2),
+                    strength: "weak",
+                  },
+                },
+          sourceProviderTurns: [turn],
+          providerTurnId: turn.id,
+          targetThreadId: ThreadId.make("thread-claude-lane"),
+          ...(options.lane === false ? {} : { lane: {} }),
+        });
+        return h.claude.forkCalls().at(-1)!.options.upToMessageId;
+      });
+
+      const unanswered = [prompt(1, null), answer(2), prompt(3), hookNote(4)];
+      const firstCall = [...unanswered, call(5, "msg-a"), call(6, "msg-a")];
+      const secondCall = [
+        ...firstCall,
+        result(7, 5),
+        result(8, 6),
+        hookNote(9, 8),
+        call(10, "msg-b"),
+      ];
+      assert.equal(yield* cut(unanswered), uuid(2));
+      assert.equal(yield* cut(firstCall), uuid(4));
+      assert.equal(yield* cut(secondCall), uuid(9));
+      assert.equal(yield* cut([...secondCall, result(11, 10), answer(12)]), uuid(12));
+      assert.equal(yield* cut(secondCall, { rewound: true }), uuid(2));
+      assert.equal(yield* cut(secondCall, { lane: false }), uuid(2));
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("a lane too large for its model starts from a compaction the main chat has", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -4164,7 +4273,7 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
         row(4, { type: "system", subtype: "compact_boundary" }, null),
         row(5, { type: "user", isCompactSummary: true, message: { role: "user", content: "S" } }),
         row(6, { type: "attachment", attachment: { type: "skill_listing" } }),
-        row(7, { type: "assistant", message: { role: "assistant", content: [] } }),
+        row(7, { type: "assistant", message: { id: "msg-7", content: [] } }),
       ];
       const h = yield* makeClaudeHarness({
         environment: { CLAUDE_CONFIG_DIR: configDir },
@@ -4211,7 +4320,7 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
         cutPoint: uuid(2),
       };
       const compacted = [...beforeCompaction, ...compaction];
-      assert.deepEqual(yield* fork(120_000, compacted, { prepared }), [sourceId, uuid(2)]);
+      assert.deepEqual(yield* fork(120_000, compacted, { prepared }), [sourceId, uuid(6)]);
       assert.deepEqual(yield* fork(150_000, compacted), [sourceId, uuid(2)]);
       assert.deepEqual(yield* fork(150_000, compacted, { prepared }), [sourceId, uuid(6)]);
       assert.deepEqual(yield* fork(150_000, beforeCompaction, { prepared }), [
