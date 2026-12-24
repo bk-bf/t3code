@@ -1690,7 +1690,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             role="img"
             data-user-task-count={userTasks}
             aria-label={userTasksLabel}
-            className="inline-flex shrink-0 items-center gap-1 text-xs text-indigo-600 tabular-nums dark:text-indigo-300/90"
+            className="inline-flex shrink-0 items-center gap-1 text-xs text-primary tabular-nums"
           />
         }
         side="top"
@@ -2301,10 +2301,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
-              {userTasksBadge}
               {pinIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
+              {userTasksBadge}
             </div>
             {sortable?.isDragging ? (
               dragDestination
