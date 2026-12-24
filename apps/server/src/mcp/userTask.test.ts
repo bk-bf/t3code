@@ -22,7 +22,10 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
-import { type CapturedTurn, makeCapturingCodexAdapter } from "../../testkit/CapturingCodexAdapter.ts";
+import {
+  type CapturedTurn,
+  makeCapturingCodexAdapter,
+} from "../../testkit/CapturingCodexAdapter.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
