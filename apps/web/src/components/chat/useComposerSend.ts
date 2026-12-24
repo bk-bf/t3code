@@ -1,3 +1,4 @@
+import type { LaneDispatchMode } from "./laneDispatch";
 import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -127,11 +128,7 @@ import {
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { SideChatMessage } from "./useSideChat";
-import {
-  FORK_UNAVAILABLE,
-  type ComposerDispatchMode,
-  type ForkLatest,
-} from "@t3tools/client-runtime/state/composer-dispatch";
+import { FORK_UNAVAILABLE, type ForkLatest } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
   getUploadedAttachments,
   refreshExpiredAttachmentUploads,
@@ -477,7 +474,7 @@ export function useComposerSend(input: ComposerSendInput) {
   };
   const onSend = async (
     e?: { preventDefault: () => void },
-    dispatchMode: ComposerDispatchMode = "auto",
+    dispatchMode: LaneDispatchMode = "auto",
     submissionIntent: ComposerSubmissionIntent = "foreground",
     directAnnotation?: {
       annotation: PreviewAnnotationPayload;
@@ -1130,6 +1127,7 @@ export function useComposerSend(input: ComposerSendInput) {
       compactBeforeSend,
       turnDispatchMode,
       shouldQueueBehindActiveRun,
+      opensLane,
     } = planComposerTurn({
       messageText: messageTextForSend,
       sendQueuesBehindSetup,
@@ -1564,7 +1562,9 @@ export function useComposerSend(input: ComposerSendInput) {
         ? { inputIntent: "queued_turn" as const }
         : phase === "running" && dispatchMode === "steer"
           ? { inputIntent: "steer" as const }
-          : {}),
+          : opensLane
+            ? { inputIntent: "steer" as const, opensLane: true as const }
+            : {}),
     };
     // After leaving the thread during an upload, its previews were already released and the
     // message is never shown, so tracking them would keep them alive past the thread.

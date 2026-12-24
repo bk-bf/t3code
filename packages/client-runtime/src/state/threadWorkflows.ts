@@ -206,6 +206,22 @@ export function threadCanSteer(
   });
 }
 
+export function threadTakesLanes(
+  projection: Pick<ThreadOutline, "thread" | "runs" | "providerTurns"> | null,
+  activeRunId: Run["id"] | null | undefined,
+): boolean {
+  if (projection === null || projection.thread.lineage.sideChat === true) return false;
+  const run = projection.runs.find((candidate) => candidate.id === activeRunId);
+  if (run === undefined) return false;
+  return (
+    run.status === "starting" ||
+    (run.status === "running" &&
+      projection.providerTurns.some(
+        (turn) => turn.status === "running" && turn.runAttemptId === run.activeAttemptId,
+      ))
+  );
+}
+
 export function threadSupportsProviderHandoff(
   projection: ProviderSessionSource | null | undefined,
 ): boolean {

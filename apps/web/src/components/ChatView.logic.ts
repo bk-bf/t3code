@@ -109,7 +109,7 @@ import {
   reviewCommentContextLabel,
   terminalContextReference,
 } from "../lib/composerContextRecords";
-import type { ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
+import type { LaneDispatchMode } from "./chat/laneDispatch";
 import type { DraftThreadEnvMode } from "../composerDraftStore";
 import { type ComposerSubmissionIntent } from "../composer-logic";
 import type { ReviewCommentContext } from "../reviewCommentContext";
@@ -1569,7 +1569,7 @@ export function planComposerTurn(input: {
   readonly resumeCompactionTokens: number | null;
   readonly keepFullHistory: boolean;
   readonly phase: SessionPhase;
-  readonly dispatchMode: ComposerDispatchMode;
+  readonly dispatchMode: LaneDispatchMode;
   /** The turn starts a new provider session, so it neither compacts first nor steers. */
   readonly freshContext: boolean;
 }) {
@@ -1585,11 +1585,16 @@ export function planComposerTurn(input: {
     input.resumeCompactionTokens !== null &&
     !input.keepFullHistory &&
     !COMPACT_COMMAND_PATTERN.test(input.messageText);
+  const lane = input.dispatchMode === "lane";
   const dispatchMode =
-    input.freshContext && (input.dispatchMode === "steer" || input.dispatchMode === "restart")
+    lane ||
+    (input.freshContext && (input.dispatchMode === "steer" || input.dispatchMode === "restart"))
       ? "queue"
       : input.dispatchMode;
+  const opensLane =
+    lane && !input.freshContext && !compactBeforeSend && !input.sendQueuesBehindSetup;
   return {
+    opensLane,
     // In worktree mode, require an explicit base branch so we don't silently
     // fall back to local execution when branch selection is missing.
     missingWorktreeBaseBranch:
@@ -1612,7 +1617,9 @@ export function planComposerTurn(input: {
     shouldQueueBehindActiveRun:
       compactBeforeSend ||
       input.sendQueuesBehindSetup ||
-      ((input.phase === "running" || input.phase === "connecting") && dispatchMode === "queue"),
+      (!opensLane &&
+        (input.phase === "running" || input.phase === "connecting") &&
+        dispatchMode === "queue"),
   };
 }
 

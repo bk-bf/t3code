@@ -106,6 +106,7 @@ import {
 } from "./TimelineRowParts";
 import { linkPastedSecretReferences } from "@t3tools/client-runtime/secret-request";
 import { SavedSecretChip } from "./SavedSecretChip";
+import { laneOfRow } from "./laneRows";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
 import {
   LONE_IMAGE_MIN_SIDE_PX,
@@ -502,7 +503,7 @@ function AutomationMessageRow({
 
   return (
     <div className="group flex flex-col items-end gap-1" data-user-message-attribution="automation">
-      <UserMessageDeliveryMarker row={row} />
+      {isLaneMessage(row) ? null : <UserMessageDeliveryMarker row={row} />}
       <div
         className={cn(
           "min-w-0 max-w-[80%] rounded-2xl bg-message text-message-foreground",
@@ -1163,7 +1164,7 @@ function UserTimelineRow({
           <GuestMessageName name={userMessage.guestName} />
         </div>
       ) : null}
-      <UserMessageDeliveryMarker row={row} />
+      {isLaneMessage(row) ? null : <UserMessageDeliveryMarker row={row} />}
       {mediaAboveText ? (
         <div className="flex max-w-[80%] justify-end">
           {/* The heading leads the media so screen readers reach it before the images. */}
@@ -1393,6 +1394,9 @@ function UserTimelineRow({
     </div>
   );
 }
+
+const isLaneMessage = (row: Extract<TimelineRow, { kind: "message" }>) =>
+  row.message.opensLane === true || laneOfRow(row) !== undefined;
 
 const ACTIONS_REVEAL_CLASS_NAME =
   "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
