@@ -102,6 +102,26 @@ export function LaneWorkingTimelineRow() {
   );
 }
 
+export function LaneEndTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "lane-end" }> }) {
+  return (
+    <div
+      data-lane-end
+      className="flex min-w-0 items-center gap-2 border-b border-border py-1.5 text-xs text-muted-foreground"
+    >
+      <MergedIcon aria-hidden className={cn("size-3.5 shrink-0", mergedToneClassName)} />
+      <span
+        className="min-w-0 truncate font-medium text-foreground/80"
+        dir={textDirection(row.title)}
+      >
+        {row.title}
+      </span>
+      <span className="shrink-0">
+        <T context="closes the messages of a merged side chat">End of lane</T>
+      </span>
+    </div>
+  );
+}
+
 const selectTitle = (shell: { readonly title: string } | null) => shell?.title ?? null;
 
 export function LaneChip({

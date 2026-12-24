@@ -4717,6 +4717,7 @@
   "780800fb80092938": "Ouvrir",
   "6c5d5b5321f75e55": "Lane",
   "4ded69266072369e": "En cours…",
+  "2834164ed1e24fac": "Fin de la lane",
   "a6acbdd310cb0a6e": "Associer une machine à cet environnement",
   "3b9e74970ae903b3": ["Associer ", ["target"], " à cet environnement"],
   "6f9afd26b0a99540": "Choisir une machine…",
@@ -10294,7 +10295,13 @@
   "67684646fd3d0740": "Inclut aussi les skills dans le menu de commandes /. Les skills apparaissent toujours quand vous tapez $.",
   "5330d83faeb09d76": "Réinitialiser les skills dans le menu slash à la valeur par défaut",
   "35e215c75ee4d42c": "Relances",
-  "c0853c3440917379": ["Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Une relance en file d’attente ouvre une lane. Appuyez sur ", ["modifier"], " + Enter pour les prompts sur une ligne ou sur ", ["modifier"], " + Shift + Enter pour les prompts multilignes afin de faire l’inverse pour un message."],
+  "c0853c3440917379": [
+    "Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Une relance en file d’attente ouvre une lane. Appuyez sur ",
+    ["modifier"],
+    " + Enter pour les prompts sur une ligne ou sur ",
+    ["modifier"],
+    " + Shift + Enter pour les prompts multilignes afin de faire l’inverse pour un message."
+  ],
   "f34842f383265dbe": ["Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Une relance en file d’attente ouvre une lane. Appuyez sur ", ["modifier"], " + Shift + Enter pour faire l’inverse pour un message."],
   "5487297ce1249a3b": ["Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Une relance en file d’attente ouvre une lane. Appuyez sur ", ["modifier"], " + Enter pour faire l’inverse pour un message."],
   "1f17a69cfdc736ab": ["Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Appuyez sur ", ["modifier"], " + Enter pour les prompts sur une ligne ou sur ", ["modifier"], " + Shift + Enter pour les prompts multilignes afin de faire l’inverse pour un message."],

@@ -736,6 +736,12 @@ type MessagesTimelineRowContent =
       createdAt: string | null;
     }
   | {
+      kind: "lane-end";
+      id: string;
+      createdAt: string | null;
+      title: string;
+    }
+  | {
       kind: "assistant-meta";
       projectedItem?: OrchestrationV2ProjectedTurnItem;
       id: string;
@@ -3477,6 +3483,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "lane-working":
       return true;
+
+    case "lane-end":
+      return a.title === (b as typeof a).title;
 
     case "home-widget": {
       const bw = b as typeof a;
