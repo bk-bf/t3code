@@ -1374,6 +1374,7 @@ describe("sidebar thread card layout", () => {
               ? null
               : "fix/login",
         pinnedAt: state === "pinned" ? "2026-01-01T00:00:00.000Z" : null,
+        openUserTaskCount: state === "pinned" || state === "long" ? 12 : 0,
         ...(state === "working" && {
           runtime: {
             status: "running" as const,
@@ -1557,6 +1558,7 @@ describe("sidebar thread card layout", () => {
       },
       pendingBackgroundTasks: [],
       runningSubagentCount: 4,
+      openUserTaskCount: 2,
     });
     const workingWithoutSubagents = makeThreadFixture({
       environmentId: proj.environmentId,
@@ -1625,6 +1627,8 @@ describe("sidebar thread card layout", () => {
     expect(badge).not.toBeNull();
     expect(badge?.textContent).toBe("4");
     expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
+    expect(withBadgeRow.querySelector('[aria-label="2 tasks for you"]')?.textContent).toBe("2");
+    expect(withoutBadgeRow.querySelector('[aria-label$="for you"]')).toBeNull();
   });
 });
 
