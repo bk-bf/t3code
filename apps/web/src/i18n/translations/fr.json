@@ -4769,7 +4769,6 @@
   "bb66cd40a01d5c69": "Fusionnée",
   "84fdcbfe7ba83d72": ["Fusionnée ", ["time"]],
   "555b6cd70adc9a09": [["count", "plural", { "one": [["count"], " message"], "other": [["count"], " messages"] }]],
-  "780800fb80092938": "Ouvrir",
   "6c5d5b5321f75e55": "Lane",
   "4ded69266072369e": "En cours…",
   "2834164ed1e24fac": "Fin de la lane",

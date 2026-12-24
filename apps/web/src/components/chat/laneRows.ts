@@ -6,12 +6,49 @@ import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 export const laneOfRow = (row: MessagesTimelineRow | undefined): ThreadId | undefined =>
   row?.kind === "message" ? row.projectedItem?.item.lane?.threadId : undefined;
 
+const unfoldedRows = new WeakMap<MessagesTimelineRow, MessagesTimelineRow>();
+
+function unfoldedRow(row: MessagesTimelineRow): MessagesTimelineRow {
+  if (row.kind !== "message") return row;
+  const known = unfoldedRows.get(row);
+  if (known !== undefined) return known;
+  const unfolded = { ...row, inUnfoldedLane: true };
+  unfoldedRows.set(row, unfolded);
+  return unfolded;
+}
+
+const ATTACHED_ROW_KINDS: ReadonlySet<MessagesTimelineRow["kind"]> = new Set([
+  "assistant-meta",
+  "viewed-images",
+  "work-toggle",
+]);
+
+function placeLaneMessagesByTime(rows: MessagesTimelineRow[]): MessagesTimelineRow[] {
+  const placed: MessagesTimelineRow[] = [];
+  let moved = false;
+  for (const row of rows) {
+    let target = placed.length;
+    if (laneOfRow(row) !== undefined && row.createdAt !== null) {
+      for (let index = placed.length - 1; index >= 0; index -= 1) {
+        const earlier = placed[index]!;
+        if (ATTACHED_ROW_KINDS.has(earlier.kind)) continue;
+        if (earlier.createdAt === null || earlier.createdAt <= row.createdAt) break;
+        target = index;
+      }
+    }
+    if (target < placed.length) moved = true;
+    placed.splice(target, 0, row);
+  }
+  return moved ? placed : rows;
+}
+
 export function arrangeLaneRows(
-  rows: MessagesTimelineRow[],
+  copiedRows: MessagesTimelineRow[],
   lanes: ReadonlyArray<ThreadLane>,
   expandedLaneIds: ReadonlySet<ThreadId>,
 ): MessagesTimelineRow[] {
-  if (lanes.length === 0) return rows;
+  if (lanes.length === 0) return copiedRows;
+  const rows = placeLaneMessagesByTime(copiedRows);
   const messageCounts = new Map<ThreadId, number>();
   const lastRowIds = new Map<ThreadId, string>();
   for (const row of rows) {
@@ -30,7 +67,7 @@ export function arrangeLaneRows(
     if (threadId === undefined || lane === undefined) return [row];
     const expanded = lane.open || expandedLaneIds.has(threadId);
     const arranged: MessagesTimelineRow[] = [];
-    if (!started.has(threadId)) {
+    if (!lane.open && !started.has(threadId)) {
       started.add(threadId);
       arranged.push({
         kind: "lane",
@@ -43,7 +80,7 @@ export function arrangeLaneRows(
       });
     }
     if (!expanded) return arranged;
-    arranged.push(row);
+    arranged.push(lane.open ? row : unfoldedRow(row));
     if (lane.open && lane.status === "running" && lastRowIds.get(threadId) === row.id) {
       arranged.push({
         kind: "lane-working",
