@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 
 import { laneFailureReason, TOOL_ITEM_TYPES, type TurnTrigger } from "./laneEvents.ts";
 import type { makeLaneHub } from "./LaneHub.ts";
+import type { TurnTokens } from "./turnTokens.ts";
 
 interface Waiting {
   readonly messageId: MessageId;
@@ -66,6 +67,10 @@ export function makeMainChatWatch<E>(deps: {
     threadId: ThreadId,
     runId: RunId,
   ) => Effect.Effect<OrchestrationV2ConversationMessage | undefined, E>;
+  readonly turnTokens: {
+    readonly see: (run: OrchestrationV2Run) => void;
+    readonly take: (run: OrchestrationV2Run) => Effect.Effect<TurnTokens | null, E>;
+  };
 }) {
   const { hub } = deps;
   const running = new Map<ThreadId, OrchestrationV2Run>();
@@ -131,6 +136,7 @@ export function makeMainChatWatch<E>(deps: {
     if (run.status === "running") {
       const started = running.get(run.threadId)?.id !== run.id;
       running.set(run.threadId, run);
+      deps.turnTokens.see(run);
       if (started) {
         const message = yield* deps.getRunMessage(run.threadId, run.id);
         hub.record({
@@ -153,6 +159,7 @@ export function makeMainChatWatch<E>(deps: {
         ...turn,
         status: run.status,
         reason: errors.get(run.id) ?? null,
+        tokens: yield* deps.turnTokens.take(run),
       });
     }
     settle(run.id, run, null);

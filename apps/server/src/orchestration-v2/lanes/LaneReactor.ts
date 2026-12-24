@@ -43,6 +43,7 @@ import { isRoutedLaneMessage, LANE_PREFIX } from "./laneRecord.ts";
 import { LIVE_RUN_STATUSES } from "./LaneRouter.ts";
 import { LANE_MERGE_ITEM_TYPES, laneMergeText } from "./laneText.ts";
 import { makeMainChatWatch } from "./mainChatWatch.ts";
+import { LANE_TEXT_CHARS_PER_TOKEN, makeTurnTokenReader } from "./turnTokens.ts";
 
 type LaneMessage = Extract<
   OrchestrationV2TurnItem,
@@ -154,6 +155,7 @@ const make = Effect.gen(function* () {
   const endedRuns = new Set<RunId>();
   const startedRuns = new Set<RunId>();
   const steppedRuns = new Set<RunId>();
+  const turnTokens = makeTurnTokenReader(projections);
   const compactingItems = new Set<TurnItemId>();
   const held = new Set<string>();
   const slowestCopyMs = new Map<ThreadId, number>();
@@ -348,6 +350,7 @@ const make = Effect.gen(function* () {
         inputTokens: sumTokens(providerTurns, "inputTokens"),
         cachedInputTokens: sumTokens(providerTurns, "cachedInputTokens"),
         outputTokens: sumTokens(providerTurns, "outputTokens"),
+        tokens: yield* turnTokens.take(run),
       });
       return;
     }
@@ -361,6 +364,7 @@ const make = Effect.gen(function* () {
       event: "failed",
       stage: "run",
       reason: error === undefined ? run.status : `${run.status}: ${error.failure.class}`,
+      tokens: yield* turnTokens.take(run),
     });
   });
 
@@ -547,6 +551,7 @@ const make = Effect.gen(function* () {
           return;
         case "run.created":
         case "run.updated":
+          turnTokens.see(event.payload);
           yield* reportRunStarted(event.payload);
           return yield* syncLane(event.threadId);
         case "runtime-request.updated":
@@ -596,6 +601,7 @@ const make = Effect.gen(function* () {
                   throughRunOrdinal: merge.throughRunOrdinal,
                   messageCount: merge.messageCount,
                   ...handed,
+                  estimatedTokens: Math.round(handed.characters / LANE_TEXT_CHARS_PER_TOKEN),
                   route,
                   finishToDeliveredMs: Math.max(0, ms(now) - merge.finishedAtMs),
                   queuedToDeliveredMs: Math.max(0, ms(now) - merge.queuedAtMs),
@@ -626,6 +632,7 @@ const make = Effect.gen(function* () {
           lanesEnabled: enabled,
           isLane: (threadId) => parentOfLane.has(threadId),
           getRunMessage: projections.getRunMessage,
+          turnTokens: makeTurnTokenReader(projections),
         });
         const recordState = (event: "server_started" | "alive") =>
           Effect.map(enabled, (lanesEnabled) =>
