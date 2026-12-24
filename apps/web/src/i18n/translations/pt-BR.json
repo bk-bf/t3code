@@ -10823,6 +10823,11 @@
   "cc79e9adf707d227": ["De ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": ", ["left"], "% restante em ", ["accounts"], " contas"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
+  "b6985680078fcd23": "Tarefa dispensada",
+  "a069b8e067b76254": "Aguardando você",
+  "0c74d1bfbb308dbd": "Responder",
+  "387d9be1bfff34f2": ["Responder a ", ["title"]],
+  "dab4344d7a6c0f1d": ["Dispensar ", ["title"]],
   "3484ce88f43275a5": "A API da área de transferência não está disponível ao copiar o pedido para o administrador.",
   "2009fe299751c846": "Falha ao copiar o pedido para o administrador para a área de transferência.",
   "3dcd23340601462b": "Pedido copiado",
@@ -21697,6 +21702,7 @@
       { "one": [["count"], " lane aberta"], "other": [["count"], " lanes abertas"] }
     ]
   ],
+  "ccbb88f35613c372": [["count", "plural", { "one": [["count"], " tarefa para você"], "other": [["count"], " tarefas para você"] }]],
   "2e39e8c8279662d7": "Despertar thread agora",
   "a8f30f631e2b010e": "Aguardando sincronização com o ambiente",
   "374dac09151d4578": "Pendente",
