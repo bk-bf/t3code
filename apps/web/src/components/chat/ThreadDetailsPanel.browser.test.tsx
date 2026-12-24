@@ -538,5 +538,7 @@ it("hands the passage of a task to the composer, and only to someone who may ans
   await expect
     .element(page.getByRole("button", { name: "Merge the faster path?", exact: true }))
     .toBeVisible();
-  await expect.element(page.getByRole("button", { name: /^(Answer|Dismiss) / })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: /^(Answer|Dismiss) / }))
+    .not.toBeInTheDocument();
 });

@@ -23312,7 +23312,18 @@
       }
     ]
   ],
-  "ccbb88f35613c372": [["count", "plural", { "one": [["count"], " zadanie dla Ciebie"], "few": [["count"], " zadania dla Ciebie"], "many": [["count"], " zadań dla Ciebie"], "other": [["count"], " zadania dla Ciebie"] }]],
+  "ccbb88f35613c372": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zadanie dla Ciebie"],
+        "few": [["count"], " zadania dla Ciebie"],
+        "many": [["count"], " zadań dla Ciebie"],
+        "other": [["count"], " zadania dla Ciebie"]
+      }
+    ]
+  ],
   "2e39e8c8279662d7": "Obudź wątek teraz",
   "a8f30f631e2b010e": "Oczekiwanie na synchronizację ze swoim środowiskiem",
   "374dac09151d4578": "Oczekujące",

@@ -21794,7 +21794,13 @@
       { "one": [["count"], " lane ouverte"], "other": [["count"], " lanes ouvertes"] }
     ]
   ],
-  "ccbb88f35613c372": [["count", "plural", { "one": [["count"], " tâche pour vous"], "other": [["count"], " tâches pour vous"] }]],
+  "ccbb88f35613c372": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " tâche pour vous"], "other": [["count"], " tâches pour vous"] }
+    ]
+  ],
   "2e39e8c8279662d7": "Réveiller le fil maintenant",
   "a8f30f631e2b010e": "En attente de synchronisation avec son environnement",
   "374dac09151d4578": "En attente",

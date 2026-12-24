@@ -21561,7 +21561,13 @@
   "b06732ed89da9449": [
     ["count", "plural", { "one": [["count"], " öppen lane"], "other": [["count"], " öppna lanes"] }]
   ],
-  "ccbb88f35613c372": [["count", "plural", { "one": [["count"], " uppgift till dig"], "other": [["count"], " uppgifter till dig"] }]],
+  "ccbb88f35613c372": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " uppgift till dig"], "other": [["count"], " uppgifter till dig"] }
+    ]
+  ],
   "2e39e8c8279662d7": "Väck tråden nu",
   "a8f30f631e2b010e": "Väntar på synkronisering med sin miljö",
   "374dac09151d4578": "Väntar",
