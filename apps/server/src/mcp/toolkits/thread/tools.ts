@@ -13,11 +13,13 @@ import {
   RuntimeRequestId,
   ProviderUserInputAnswers,
   IsoDateTime,
+  MessageId,
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
   OrchestrationV2DispatchCommandResult,
   ThreadGroup,
   ThreadId,
+  UserTask,
   RunId,
   NonNegativeInt,
   PositiveInt,
@@ -113,6 +115,40 @@ const LaneOpenTool = Tool.make("t3_lane_open", {
   .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLanesOff);
+
+const UserTaskTool = Tool.make("t3_user_task", {
+  description:
+    "Tasks for the user: what you need answered or done by them, shown beside this chat until closed. Each points at the passage of your message that explains it, so first write the full explanation as chat text, then `add` with a short `title` and `quote`: the passage's first sentence, copied. `quoteEnd`, its last words, marks everything between. `messageId` only when both occur in several messages. Never repeat the question in short form later; the task leads the user back to it. The user's answer closes a task and names it. `update` changes title or passage, `close` drops a settled one, `list` shows them, also after a compaction.",
+  parameters: Schema.Struct({
+    action: Schema.Literals(["add", "update", "close", "list"]),
+    title: Schema.optional(UserTask.fields.title),
+    quote: Schema.optional(TrimmedNonEmptyString),
+    quoteEnd: Schema.optional(TrimmedNonEmptyString),
+    messageId: Schema.optional(MessageId),
+    taskId: Schema.optional(TrimmedNonEmptyString),
+  }),
+  success: Schema.Struct({
+    taskId: Schema.optional(Schema.String),
+    tasks: Schema.Array(
+      Schema.Struct({
+        taskId: Schema.String,
+        title: Schema.String,
+        messageId: MessageId,
+        passage: Schema.String,
+        status: Schema.Literals(["open", "answered", "dismissed by the user", "closed"]),
+      }),
+    ),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: commandTool.dependencies,
+})
+  .annotate(Tool.Title, "Leave the user a task")
+  .annotate(Tool.Strict, true)
+  // It writes only a note on the caller's own thread, so a read-only or plan-mode agent can ask too.
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const queueEntry = Schema.Struct({
   queuedRunId: RunId,
@@ -304,6 +340,7 @@ export const ThreadToolkit = Toolkit.make(
   ThreadOrganizeTool,
   ThreadGroupTool,
   LaneOpenTool,
+  UserTaskTool,
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,

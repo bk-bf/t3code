@@ -229,6 +229,11 @@ import {
   decideGuestShareCommand,
   type GuestShareCommand,
 } from "./GuestShareDecider.ts";
+import {
+  changeUserTasks,
+  userTasksAfterCancelledAnswer,
+  userTasksAnsweredBy,
+} from "./userTasks.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import type { OrchestrationEffectRequestV2, PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
@@ -887,6 +892,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.background-work.settle":
     case "thread.interrupt.unresponsive":
     case "thread.lane.update":
+    case "thread.user-task.update":
     case "thread.stop":
     case "thread.handoff.update":
     case "thread.link-origin.adopt":
@@ -14859,6 +14865,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     yield* emitQueuedRunCancellation({ command, events, projection, run: queuedRun, now });
     const emitEvent = emit(events, command);
+    const waitingTasks = userTasksAfterCancelledAnswer(
+      projection.thread.userTasks ?? [],
+      queuedRun.userMessageId,
+    );
+    if (waitingTasks !== undefined) {
+      yield* emitEvent({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...projection.thread, userTasks: waitingTasks },
+      });
+    }
     const guest = queuedMessage?.context?.guest;
     if (guest !== undefined) {
       const thread = guestShareAfterCancelledSend(projection.thread, guest, now);
@@ -16310,6 +16329,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       providerInstanceId: thread.providerInstanceId,
       occurredAt: now,
       payload: { ...thread, lineage: { ...thread.lineage, lane } },
+    });
+  });
+
+  const dispatchUserTaskUpdate = Effect.fn("Orchestrator.dispatchUserTaskUpdate")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "thread.user-task.update" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const thread = yield* findThread(command.threadId);
+    const now = yield* DateTime.now;
+    const changed =
+      thread === null || thread.deletedAt !== null
+        ? Result.fail(`Thread ${command.threadId} does not exist.`)
+        : changeUserTasks(thread.userTasks ?? [], command.change, now);
+    if (Result.isFailure(changed)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: changed.failure,
+      });
+    }
+    if (thread === null || changed.success === undefined) return;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: thread.id,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: { ...thread, userTasks: changed.success },
     });
   });
 
@@ -19756,6 +19805,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.interrupt.unresponsive":
         yield* dispatchInterruptUnresponsive(command, events);
         break;
+      case "thread.user-task.update":
+        yield* dispatchUserTaskUpdate(command, events);
+        break;
       case "thread.lane.update":
         yield* dispatchLaneUpdate(command, events);
         break;
@@ -19998,6 +20050,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.pull-request.watch" ||
           command.type === "thread.interrupt.unresponsive" ||
           command.type === "thread.lane.update" ||
+          command.type === "thread.user-task.update" ||
           command.type === "thread.stop" ||
           (command.type === "run.interrupt" && command.allowAlreadySettled === true) ||
           command.type === "subagent.stop" ||
@@ -20488,15 +20541,61 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Effect.tapCause(laneRouter.recordFailed(command, laneThreadId)),
     );
   });
+  const answeredUserTasks = Effect.fnUntraced(function* (
+    command: Extract<DispatchCommand, { readonly type: "message.dispatch" }>,
+  ) {
+    if (command.createdBy !== "user" || !command.text.includes("t3-citation:")) return undefined;
+    const thread = yield* findThread(command.threadId);
+    // A lane's agent leaves its tasks on the main chat, which the lane merges into.
+    const owner =
+      thread?.lineage.lane !== undefined && thread.lineage.parentThreadId !== null
+        ? yield* findThread(thread.lineage.parentThreadId)
+        : thread;
+    const tasks = userTasksAnsweredBy(owner?.userTasks ?? [], command.text);
+    return owner === null || tasks.length === 0 ? undefined : { threadId: owner.id, tasks };
+  });
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
     if (command.type === "thread.merge_back") {
       const collapse = yield* laneRouter.collapseInstead(command).pipe(mapDispatchError(command));
       return yield* dispatchUnrouted(collapse ?? command);
     }
     if (command.type !== "message.dispatch") return yield* dispatchUnrouted(command);
-    return yield* (yield* laneRouter.considers(command))
-      ? laneRouting.withLock(command.threadId, dispatchThroughLanes(command))
-      : dispatchThroughLanes(command);
+    const answer = yield* answeredUserTasks(command);
+    const message =
+      answer === undefined
+        ? command
+        : {
+            ...command,
+            context: {
+              version: 1 as const,
+              records: [],
+              ...command.context,
+              answeredUserTasks: answer.tasks,
+            },
+          };
+    const result = yield* (yield* laneRouter.considers(message))
+      ? laneRouting.withLock(message.threadId, dispatchThroughLanes(message))
+      : dispatchThroughLanes(message);
+    if (answer !== undefined) {
+      yield* dispatchUnrouted({
+        type: "thread.user-task.update",
+        commandId: CommandId.make(`${command.commandId}:answers`),
+        threadId: answer.threadId,
+        change: {
+          type: "answer",
+          ids: answer.tasks.map((task) => task.id),
+          messageId: command.messageId,
+        },
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to close the user tasks a message answered", {
+            threadId: answer.threadId,
+            cause,
+          }),
+        ),
+      );
+    }
+    return result;
   });
 
   const interruptRunFollowingRestart: OrchestratorV2Shape["interruptRunFollowingRestart"] =
