@@ -847,6 +847,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.tag.set":
     case "thread.group.set":
     case "thread.tool-overrides.set":
+    case "thread.user-task.update":
     case "thread.visit":
     case "thread.mark-unread":
     case "thread.metadata.update":
