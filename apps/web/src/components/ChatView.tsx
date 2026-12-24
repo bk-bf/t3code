@@ -133,6 +133,7 @@ import {
   type ThreadContextRecord,
   type ThreadId,
   ProviderInteractionMode,
+  isOpenUserTask,
   resolveIdleCompaction,
   RuntimeMode,
 } from "@t3tools/contracts";
@@ -898,7 +899,7 @@ export default function ChatView(props: ChatViewProps) {
   const branchToolbarRef = useRef<BranchToolbarHandle>(null);
   const citeAssistantText = (
     citation: AssistantCitation,
-    sourceAnchor: AssistantCitationSourceAnchor,
+    sourceAnchor?: AssistantCitationSourceAnchor,
   ) => {
     const inserted = composerRef.current?.citeAssistantText(citation, sourceAnchor) ?? false;
     if (!inserted) {
@@ -911,6 +912,9 @@ export default function ChatView(props: ChatViewProps) {
     return inserted;
   };
   const citeAssistantTextStable = useStableCallback(citeAssistantText);
+  const answerUserTaskStable = useStableCallback((passage: AssistantCitation) => {
+    citeAssistantText(passage);
+  });
   const replyToResponseStable = useStableCallback((response: ResponseContextRecord) => {
     const accepted = composerRef.current?.replyToResponse(response) ?? false;
     if (!accepted) {
@@ -4128,6 +4132,7 @@ export default function ChatView(props: ChatViewProps) {
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
     onToggleTerminal: toggleTerminalVisibilityStable,
     onToggleThreadPanel: toggleThreadPanelStable,
+    openUserTaskCount: serverThreadShell?.openUserTaskCount ?? 0,
     onToggleRightPanel: toggleRightPanelStable,
   } satisfies PanelLayoutControlsProps;
   const rightPanelMaximizeShortcutLabel = shortcutLabelForCommand(
@@ -4168,6 +4173,7 @@ export default function ChatView(props: ChatViewProps) {
     worktreePath: detailsWorktreePath,
   } = activeThread;
   const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
+  const openUserTasks = (serverProjection?.thread.userTasks ?? []).filter(isOpenUserTask);
 
   const content = (
     <div
@@ -4875,6 +4881,8 @@ export default function ChatView(props: ChatViewProps) {
                     contextWindow: activeContextWindow,
                   }}
                   taskList={detailsTaskList}
+                  userTasks={openUserTasks}
+                  onAnswerUserTask={canOperateThread ? answerUserTaskStable : undefined}
                 />
 
                 <PullRequestThreadDialogHost

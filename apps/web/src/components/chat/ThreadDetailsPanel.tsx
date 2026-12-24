@@ -5,6 +5,7 @@ import type {
   ProjectScript,
   ResolvedKeybindingsConfig,
   ThreadId,
+  UserTask,
 } from "@t3tools/contracts";
 
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -31,6 +32,7 @@ import {
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
+import { ThreadDetailsUserTasks } from "./ThreadDetailsUserTasks";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import {
@@ -104,6 +106,8 @@ interface ThreadDetailsPanelProps extends Pick<
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
   usage: ThreadDetailsUsageInput;
   taskList: TaskListPlan | null;
+  userTasks: ReadonlyArray<UserTask>;
+  onAnswerUserTask: ComponentProps<typeof ThreadDetailsUserTasks>["onAnswer"];
 }
 
 const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId) =>
@@ -359,6 +363,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
+            {props.userTasks.length > 0 ? (
+              <ThreadDetailsUserTasks
+                threadRef={activeThreadRef}
+                tasks={props.userTasks}
+                onAnswer={props.onAnswerUserTask}
+              />
+            ) : null}
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} />
 

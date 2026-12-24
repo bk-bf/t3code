@@ -30,6 +30,7 @@ import {
   type ThreadGroup,
   type ThreadId,
   type ThreadToolOverrides,
+  type UserTaskChange,
   type ThreadEnvMode,
   type UploadChatAttachment,
   type GuestMessageId,
@@ -166,6 +167,10 @@ export interface SetThreadInteractionModeInput extends ThreadCommandInput {
 
 export interface SetThreadToolOverridesInput extends ThreadCommandInput {
   readonly toolOverrides: ThreadToolOverrides;
+}
+
+export interface UpdateUserTaskInput extends ThreadCommandInput {
+  readonly change: UserTaskChange;
 }
 
 export interface SetThreadGroupInput extends ThreadCommandInput {
@@ -864,6 +869,17 @@ export const setThreadToolOverrides = Effect.fn("EnvironmentCommands.setThreadTo
     });
   },
 );
+
+export const updateUserTask = Effect.fn("EnvironmentCommands.updateUserTask")(function* (
+  input: UpdateUserTaskInput,
+) {
+  return yield* dispatch({
+    type: "thread.user-task.update",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    change: input.change,
+  });
+});
 
 export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(function* (
   input: SetThreadGroupInput,
