@@ -1,3 +1,4 @@
+import type { FollowUpBehavior } from "./laneDispatch";
 import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
@@ -208,8 +209,9 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   isRunning: boolean;
   canInterrupt: boolean;
   runId: string | null;
-  followUpBehavior: "queue" | "steer";
+  followUpBehavior: FollowUpBehavior;
   canSteer: boolean;
+  opensLanes: boolean;
   alternateShortcutLabel: string | null;
   stopShortcutLabel?: string | null;
   voiceInputActive?: boolean;
@@ -242,6 +244,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
         runId={props.runId}
         followUpBehavior={props.followUpBehavior}
         canSteer={props.canSteer}
+        opensLanes={props.opensLanes}
         alternateShortcutLabel={props.alternateShortcutLabel}
         stopShortcutLabel={props.stopShortcutLabel ?? null}
         voiceInputActive={props.voiceInputActive ?? false}

@@ -141,6 +141,7 @@ import {
 import {
   getUserQueuedThreadRuns,
   threadCanSteer,
+  threadTakesLanes,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
@@ -1865,6 +1866,10 @@ export default function ChatView(props: ChatViewProps) {
     compactionRunning,
     activeRunId: activeRuntime?.activeRunId,
   });
+  const takesLanes =
+    settings.lanesEnabled &&
+    !compactCommandIsActive &&
+    threadTakesLanes(serverProjection, activeRuntime?.activeRunId);
   const isWorking = deriveTimelineWorking({
     phase,
     isSendBusy,
@@ -4501,6 +4506,11 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 phase={phase}
                                 canSteer={canSteer}
+                                takesLanes={takesLanes}
+                                lanesAvailable={
+                                  settings.lanesEnabled &&
+                                  serverThreadShell?.lineage.sideChat !== true
+                                }
                                 canInterrupt={canInterruptRunningThread}
                                 isSendBusy={
                                   (isSendBusy && !sendQueuesBehindSetup) ||

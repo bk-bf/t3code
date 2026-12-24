@@ -243,11 +243,26 @@ export const OrchestrationV2ProviderRef = Schema.Struct({
 });
 export type OrchestrationV2ProviderRef = typeof OrchestrationV2ProviderRef.Type;
 
+/**
+ * Beta: a side chat that answers for a busy thread and merges back into it. The run ordinals are
+ * the lane's own; 0 means none.
+ */
+export const OrchestrationV2ThreadLane = Schema.Struct({
+  status: Schema.Literals(["open", "collapsed"]),
+  openedAt: IsoDateTime,
+  collapsedAt: Schema.NullOr(IsoDateTime),
+  collapsedThroughRunOrdinal: NonNegativeInt,
+  /** Up to here the parent's agent has the lane in its memory. */
+  deliveredThroughRunOrdinal: NonNegativeInt,
+});
+export type OrchestrationV2ThreadLane = typeof OrchestrationV2ThreadLane.Type;
+
 export const OrchestrationV2AppThreadLineage = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
   rootThreadId: ThreadId,
   sideChat: Schema.optional(Schema.Boolean),
+  lane: Schema.optional(OrchestrationV2ThreadLane),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
   workflowStep: Schema.optional(Schema.Boolean),
 });
@@ -2019,6 +2034,8 @@ export type OrchestrationV2ModelSwitch = typeof OrchestrationV2ModelSwitch.Type;
 const AssistantMessagePhase = Schema.Literals(["commentary", "partial_answer", "final_answer"]);
 
 const OrchestrationV2TurnItemBaseFields = {
+  /** The lane this message was written in; the row is the parent chat's copy. */
+  lane: Schema.optional(Schema.Struct({ threadId: ThreadId })),
   /** Wire-only cursor for collapsed work; persisted items keep their complete history. */
   deferredWork: Schema.optionalKey(
     Schema.Struct({

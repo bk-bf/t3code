@@ -576,6 +576,10 @@
       "types": "./src/state/threadRelationships.ts",
       "default": "./src/state/threadRelationships.ts"
     },
+    "./state/thread-lanes": {
+      "types": "./src/state/threadLanes.ts",
+      "default": "./src/state/threadLanes.ts"
+    },
     "./state/thread-checkpoints": {
       "types": "./src/state/threadCheckpoints.ts",
       "default": "./src/state/threadCheckpoints.ts"

@@ -42,6 +42,7 @@ import {
 } from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
+import { useEnvironmentIdsWithLanes } from "~/state/lanes";
 import { threadPopoutsSupported } from "~/threadPopoutStore";
 
 /** Features still settling in. */
@@ -122,6 +123,7 @@ function LabsSettings() {
         <BoringSidebarRow />
         <ThreadGroupsRow />
         <ThreadGroupTintRow />
+        <LanesRow />
         <BroadcastModeRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
         {/* Clerk is only mounted when this build has T3 Connect. */}
@@ -182,6 +184,36 @@ function ThreadGroupsRow() {
           checked={settings.threadGroupsEnabled}
           onCheckedChange={(checked) => updateSettings({ threadGroupsEnabled: Boolean(checked) })}
           aria-label={gt`Thread groups`}
+        />
+      }
+    />
+  );
+}
+
+function LanesRow() {
+  const searchableSetting = useSearchableSetting();
+  const { connectedEnvironments } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  const withLanes = useEnvironmentIdsWithLanes();
+  if (
+    connectedEnvironments.length === 0 ||
+    connectedEnvironments.some((environment) => !withLanes.has(environment.environmentId))
+  )
+    return null;
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("lanes")}
+      settingKeys={["lanesEnabled"]}
+      description={gt`A message to a busy agent is answered in a side chat that merges back.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["lanesEnabled"]}
+          checked={settings.lanesEnabled}
+          onCheckedChange={(checked) => updateSettings({ lanesEnabled: Boolean(checked) })}
+          aria-label={searchableSetting("lanes").title}
         />
       }
     />

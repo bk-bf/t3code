@@ -9,7 +9,7 @@ import {
   queuedRunEditBlockedReason,
 } from "@t3tools/client-runtime/queued-run-edit";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
-import type { ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
+import type { LaneDispatchMode } from "./laneDispatch";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import {
@@ -608,7 +608,7 @@ export function useQueuedRunEdit(input: {
     content: QueuedRunEditContent,
     setThreadError: (threadId: ThreadId, error: string | null) => void,
     submission?: {
-      readonly dispatchMode: ComposerDispatchMode;
+      readonly dispatchMode: LaneDispatchMode;
       readonly submissionIntent: ComposerSubmissionIntent;
     },
   ) => {

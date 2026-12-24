@@ -1,9 +1,10 @@
 import type { ChatComposerProps } from "./ChatComposer";
 import { type ComposerCommandItem } from "./ComposerCommandMenu";
 import {
-  type ComposerDispatchMode,
-  resolveComposerDispatchMode,
-} from "@t3tools/client-runtime/state/composer-dispatch";
+  type FollowUpBehavior,
+  type LaneDispatchMode,
+  resolveLaneDispatchMode,
+} from "./laneDispatch";
 import { type ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
 import {
   type ComposerPromptHistory,
@@ -44,7 +45,8 @@ export function composerCommandKeyHandler(input: {
   readonly routeKind: ChatComposerProps["routeKind"];
   readonly phase: ChatComposerProps["phase"];
   readonly canSteer: boolean;
-  readonly followUpBehavior: ChatComposerProps["settings"]["followUpBehavior"];
+  readonly opensLanes: boolean;
+  readonly followUpBehavior: FollowUpBehavior;
   readonly isSoftwareKeyboardOpen: boolean;
   readonly hasSoftwareKeyboard: boolean;
   readonly isLiteralPendingAnswer: boolean;
@@ -88,7 +90,7 @@ export function composerCommandKeyHandler(input: {
   ) => boolean;
   readonly submitComposer: (
     event: undefined,
-    dispatchMode: ComposerDispatchMode,
+    dispatchMode: LaneDispatchMode,
     submissionIntent: ComposerSubmissionIntent,
   ) => void;
   /** Predicted next prompt that Tab or ArrowRight fills into an empty composer; Escape dismisses it. */
@@ -103,6 +105,7 @@ export function composerCommandKeyHandler(input: {
     routeKind,
     phase,
     canSteer,
+    opensLanes,
     followUpBehavior,
     isSoftwareKeyboardOpen,
     hasSoftwareKeyboard,
@@ -321,11 +324,12 @@ export function composerCommandKeyHandler(input: {
     if (submissionIntent) {
       submitComposer(
         undefined,
-        resolveComposerDispatchMode({
+        resolveLaneDispatchMode({
           running: phase === "running" || phase === "connecting",
           alternateModifier: submissionIntent === "alternate",
           activeTurnDefault: followUpBehavior,
           canSteer,
+          opensLanes,
         }),
         submissionIntent,
       );
