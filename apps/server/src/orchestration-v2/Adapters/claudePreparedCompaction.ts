@@ -648,6 +648,17 @@ export function claudeCursorInTranscript(
   return { uuid: copied, sources: [...sources] };
 }
 
+export function claudeCompactedForkPoint(entries: Entries, cursor: string): string | undefined {
+  const chain = entries === undefined ? undefined : activeChain(entries);
+  if (entries === undefined || chain === undefined) return undefined;
+  const summary = chain.findLastIndex((entry) => field(entry, "isCompactSummary") === true);
+  const at = entries.findIndex((entry) => uuidOf(entry) === cursor);
+  if (summary < 0 || at < 0 || entries.indexOf(chain[summary]!) < at) return undefined;
+  let end = summary;
+  while (field(chain[end + 1], "type") === "attachment" && !queuedCommand(chain[end + 1]!)) end++;
+  return uuidOf(chain[end]!);
+}
+
 /** The entry copied from `sourceUuid` of `sourceSessionId`, when this transcript holds one. */
 export function claudeCopyOf(
   entries: Entries,
