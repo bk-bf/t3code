@@ -147,7 +147,12 @@ export type LaneEvent = LaneEventIds &
         readonly tokens: TurnTokens | null;
       }
     /** A tool call of the main agent ended while a merge was waiting. At most one a minute. */
-    | { readonly event: "main_step"; readonly takesMerges: boolean }
+    | {
+        readonly event: "main_step";
+        readonly takesMerges: boolean;
+        /** When the call ended; the event itself comes later while writes are queued. */
+        readonly endedAt: string;
+      }
     | { readonly event: "message_waiting"; readonly delivery: "queued" | "steered" }
     | {
         readonly event: "message_settled";
