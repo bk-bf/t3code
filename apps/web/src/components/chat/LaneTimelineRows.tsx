@@ -1,7 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowRightIcon, ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { use } from "react";
 
@@ -11,7 +11,7 @@ import { useQuietThreadShellSelector } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
-import { LaneIcon, laneStatusLabel } from "./lanePresentation";
+import { LaneIcon } from "./lanePresentation";
 import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
 
 const { Icon: MergedIcon, toneClassName: mergedToneClassName } =
@@ -31,12 +31,9 @@ export function LaneTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "la
   const { timestampFormat, onToggleLane } = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
-  const openLane = useOpenLane();
   const { lane, messageCount, expanded } = row;
-  const merged = !lane.open;
-  const Icon = merged ? MergedIcon : LaneIcon;
   const time = formatDayAwareTimestamp(
-    merged && lane.mergedAt !== null ? lane.mergedAt : lane.openedAt,
+    lane.mergedAt ?? lane.openedAt,
     timestampFormat,
     undefined,
     undefined,
@@ -48,14 +45,11 @@ export function LaneTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "la
         type="button"
         data-lane-start={lane.threadId}
         data-scroll-anchor-ignore
-        aria-expanded={merged ? expanded : undefined}
-        onClick={() => (merged ? onToggleLane(lane.threadId) : openLane(lane.threadId))}
-        className="group/lane flex w-full min-w-0 cursor-pointer select-none items-center gap-2 rounded-md py-1 text-start text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        aria-expanded={expanded}
+        onClick={() => onToggleLane(lane.threadId)}
+        className="flex w-full min-w-0 cursor-pointer select-none items-center gap-2 rounded-md py-1 text-start text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
-        <Icon
-          aria-hidden
-          className={cn("size-3.5 shrink-0", merged ? mergedToneClassName : "text-icon-muted")}
-        />
+        <MergedIcon aria-hidden className={cn("size-3.5 shrink-0", mergedToneClassName)} />
         <span
           className="min-w-0 truncate font-medium text-foreground/80"
           dir={textDirection(lane.title)}
@@ -63,32 +57,23 @@ export function LaneTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "la
           {lane.title}
         </span>
         <span className="shrink-0 tabular-nums">
-          {merged ? gt`Merged ${{ time }}` : `${laneStatusLabel(lane.status, m)} · ${time}`}
-          {merged ? (
-            <span className="max-sm:hidden">
-              {" · "}
-              {gt`${plural(
-                { count: messageCount },
-                {
-                  one: part`${{ count: messageCount }} message`,
-                  other: part`${{ count: messageCount }} messages`,
-                },
-              )}`}
-            </span>
-          ) : null}
+          {gt`Merged ${{ time }}`}
+          <span className="max-sm:hidden">
+            {" · "}
+            {gt`${plural(
+              { count: messageCount },
+              {
+                one: part`${{ count: messageCount }} message`,
+                other: part`${{ count: messageCount }} messages`,
+              },
+            )}`}
+          </span>
         </span>
         <span className="flex-1" />
-        {merged ? (
-          <ChevronDownIcon
-            aria-hidden
-            className={cn("size-3.5 shrink-0 transition-transform", !expanded && "-rotate-90")}
-          />
-        ) : (
-          <span className="inline-flex shrink-0 items-center gap-1 opacity-70 group-hover/lane:opacity-100">
-            {gt({ context: "verb, opens a lane" })`Open`}
-            <ArrowRightIcon aria-hidden className="size-3 rtl:rotate-180" />
-          </span>
-        )}
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("size-3.5 shrink-0 transition-transform", !expanded && "-rotate-90")}
+        />
       </button>
     </div>
   );
