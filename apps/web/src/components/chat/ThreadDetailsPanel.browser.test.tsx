@@ -621,7 +621,7 @@ it("lists what waits for the user above everything else, and opens the passage o
   );
   const headings = page.getByRole("heading");
   await expect.element(headings.first()).toHaveTextContent("Waiting for you");
-  await expect.element(page.getByText("Measure the frame times")).toBeVisible();
+  await expect.element(page.getByText(/Measure the frame times/)).toBeVisible();
 
   await page.getByRole("button", { name: "Keep the old save?", exact: true }).click();
   await expect
