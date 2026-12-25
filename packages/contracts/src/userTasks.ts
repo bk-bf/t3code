@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import { AssistantCitation } from "./assistantCitations.ts";
 import { IsoDateTime, MessageId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-const USER_TASK_TITLE_MAX_LENGTH = 200;
+export const USER_TASK_TITLE_MAX_LENGTH = 200;
 export const USER_TASK_MAX_OPEN = 20;
 
 export const UserTaskId = TrimmedNonEmptyString.check(Schema.isMaxLength(64));

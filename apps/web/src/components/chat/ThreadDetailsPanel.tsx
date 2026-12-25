@@ -3,6 +3,7 @@ import type { EditorId } from "@t3tools/contracts/editor";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import type { UserTask } from "@t3tools/contracts/userTasks";
+import { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -103,6 +104,12 @@ interface ThreadDetailsPanelProps extends Pick<
   usage: ThreadDetailsUsageInput;
   taskList: TaskListPlan | null;
   userTasks: ReadonlyArray<UserTask>;
+  /** What the parent of a helper chat waits for, since the sidebar counts it on the parent's row. */
+  parentUserTasks: {
+    readonly threadRef: ScopedThreadRef;
+    readonly title: string | null;
+    readonly tasks: ReadonlyArray<UserTask>;
+  } | null;
   onAnswerUserTask: ComponentProps<typeof ThreadDetailsUserTasks>["onAnswer"];
 }
 
@@ -371,6 +378,15 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 tasks={props.userTasks}
                 onAnswer={props.onAnswerUserTask}
               />
+              {props.parentUserTasks ? (
+                <ThreadDetailsUserTasks
+                  key={`parent:${props.parentUserTasks.threadRef.threadId}`}
+                  threadRef={props.parentUserTasks.threadRef}
+                  parentTitle={props.parentUserTasks.title}
+                  tasks={props.parentUserTasks.tasks}
+                  onAnswer={props.onAnswerUserTask}
+                />
+              ) : null}
             </div>
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} />
