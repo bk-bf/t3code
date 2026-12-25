@@ -150,6 +150,7 @@ import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
 import {
   interactionModeRank,
+  providerOptionDescriptors,
   refuseAgentModePick,
   resolveInteractionMode,
   resolveRuntimeMode,
