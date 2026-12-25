@@ -950,7 +950,11 @@ describe("Regressions: Steering & Stop Safety", () => {
     },
   );
 
-  const pendingSteer = (thread: ThreadId, text: string, attachments: Array<ChatAttachment> = []) => [
+  const pendingSteer = (
+    thread: ThreadId,
+    text: string,
+    attachments: Array<ChatAttachment> = [],
+  ) => [
     Story.when(Thread.steer(thread, text, { attachments })),
     Story.call(Provider.steerTurn, { threadId: thread, text }),
     Story.succeed(Provider.steerTurn),
