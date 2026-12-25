@@ -684,7 +684,7 @@ it.effect("a launch with a model its provider does not advertise creates no thre
       expect(launched).toHaveLength(0);
 
       expect(yield* launchWith("claudeAgent", "Opus")).toMatchObject({
-        modelSelection: { instanceId: "claudeAgent", model: "Opus" },
+        modelSelection: { instanceId: "claudeAgent", model: "claude-opus" },
       });
       expect(yield* launchWith("codex", "folder-local")).toMatchObject({
         modelSelection: { instanceId: "codex", model: "folder-local" },
