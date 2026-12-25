@@ -171,6 +171,11 @@ export const makeLaneRouter = <E, E2, E3, E4>(deps: {
     return prompt !== undefined && isNativeMaintenanceCommand(prompt) ? undefined : run;
   });
 
+  const hasQueuedRun = (threadId: ThreadId) =>
+    projections
+      .getThreadRecords(threadId, ["runs"], { runStatuses: ["queued"] })
+      .pipe(Effect.map(({ runs }) => runs.length > 0));
+
   const occupiedRun = Effect.fn("LaneRouter.occupiedRun")(function* (threadId: ThreadId) {
     const busy = yield* busyRun(threadId);
     if (busy !== undefined) return busy;
@@ -182,7 +187,10 @@ export const makeLaneRouter = <E, E2, E3, E4>(deps: {
     const saved = yield* deps
       .awaitFilesSaved(saving.id)
       .pipe(Effect.timeoutOption(SHORT_FILE_SAVE_MS - savingMs));
-    return Option.isNone(saved) ? saving : yield* busyRun(threadId);
+    if (Option.isNone(saved)) return saving;
+    const started = yield* busyRun(threadId);
+    if (started !== undefined || saving.status !== "completed") return started;
+    return (yield* hasQueuedRun(threadId)) ? saving : undefined;
   });
 
   const considers = (command: MessageCommand) =>

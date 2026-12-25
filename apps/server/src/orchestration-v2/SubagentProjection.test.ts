@@ -100,7 +100,7 @@ function taskFixture() {
   return { projection: { ...projection, runs: [run] }, run };
 }
 
-it("starts a subagent child with none of the parent's issue links", () => {
+it("starts a subagent child with none of the parent's issue links or tasks", () => {
   const parent: OrchestrationV2AppThread = {
     ...makeParentThread(),
     issues: [
@@ -117,6 +117,21 @@ it("starts a subagent child with none of the parent's issue links", () => {
         title: "Parent's issue",
       },
     ],
+    userTasks: [
+      {
+        id: "task",
+        title: "Pick a scene",
+        createdAt: "2026-07-24T09:01:00.000Z",
+        passage: {
+          messageId: MessageId.make("parent-answer"),
+          text: "Pick one",
+          start: 0,
+          end: 8,
+          prefix: "",
+          suffix: "",
+        },
+      },
+    ],
   };
   const child = makeSubagentChildThread({
     parentThread: parent,
@@ -131,6 +146,7 @@ it("starts a subagent child with none of the parent's issue links", () => {
     creationSource: "mcp",
   });
   assert.deepStrictEqual(child.issues ?? [], []);
+  assert.deepStrictEqual(child.userTasks ?? [], []);
 });
 
 it("truncates long subagent titles at a grapheme boundary", () => {
