@@ -1026,10 +1026,14 @@ export const ProviderEvents = {
               ...(input.atPromptStart === undefined ? {} : { atPromptStart: input.atPromptStart }),
             },
           ],
-          ingested: (event) =>
-            event.type === "turn-item.updated" &&
-            event.payload.id === steer.id &&
-            event.payload.status === input.status,
+          ...(input.status === "cancelled"
+            ? {}
+            : {
+                ingested: (event) =>
+                  event.type === "turn-item.updated" &&
+                  event.payload.id === steer.id &&
+                  event.payload.status === input.status,
+              }),
         };
       }),
     ),

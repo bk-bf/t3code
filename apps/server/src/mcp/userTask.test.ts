@@ -122,6 +122,15 @@ const server = Effect.fn("userTaskTest.server")(function* (
                     : Effect.void,
                 ),
               ),
+          steerTurn: (steer) =>
+            PubSub.publish(posts, {
+              type: "steer.updated",
+              driver: adapter.driver,
+              threadId: steer.threadId,
+              runId: steer.runId,
+              messageId: steer.message.messageId,
+              status: "pending",
+            }).pipe(Effect.asVoid),
           forkThread: ({ sourceProviderThread, targetThreadId }) =>
             Effect.succeed({
               ...sourceProviderThread,
@@ -223,6 +232,49 @@ const server = Effect.fn("userTaskTest.server")(function* (
       ask: (text: string) =>
         send(text).pipe(Effect.flatMap((messageId) => ended(messageId, "completed"))),
       startWork: send("work").pipe(Effect.flatMap((messageId) => ended(messageId, "running"))),
+      steer: Effect.fnUntraced(function* (text: string, thread: ThreadId) {
+        const { runs } = yield* threads.getThreadProjection(thread);
+        const messageId = yield* send(text, {
+          threadId: thread,
+          dispatchMode: { type: "steer_active", targetRunId: runs.at(-1)!.id },
+        });
+        yield* orchestrator.streamDomainEventsFrom(0).pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "turn-item.updated" &&
+              event.payload.type === "user_message" &&
+              event.payload.messageId === messageId &&
+              event.payload.status === "pending",
+          ),
+          Stream.runHead,
+        );
+        return messageId;
+      }),
+      stop: (thread: ThreadId) =>
+        orchestrator.dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make("stop"),
+          threadId: thread,
+        }),
+      sendNow: Effect.fnUntraced(function* (messageId: MessageId, thread: ThreadId) {
+        const { runs } = yield* threads.getThreadProjection(thread);
+        const run = runs.find((candidate) => candidate.userMessageId === messageId)!;
+        yield* orchestrator.dispatch({
+          type: "queued-run.start",
+          commandId: CommandId.make("send-now"),
+          threadId: thread,
+          runId: run.id,
+        });
+      }),
+      tasksWaiting: (count: number) =>
+        orchestrator.streamDomainEventsFrom(0).pipe(
+          Stream.filter((event) => event.type === "thread.metadata-updated"),
+          Stream.mapEffect(() => threads.getThreadShell(threadId)),
+          Stream.filter((shell) => shell?.openUserTaskCount === count),
+          Stream.runHead,
+        ),
+      laneOf: (thread: ThreadId) =>
+        threads.getThreadProjection(thread).pipe(Effect.map((view) => view.thread.lineage.lane)),
       cancelQueued: Effect.fnUntraced(function* (messageId: MessageId) {
         const { runs } = yield* threads.getThreadProjection(threadId);
         yield* orchestrator.dispatch({
@@ -438,4 +490,48 @@ it.live("a lane's task waits on the main chat, and an answer in the lane closes 
     yield* test.send(citing(task!, "yes"), { threadId: laneId });
     assert.strictEqual(yield* test.waiting, 0);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["main", "lane"] as const)(
+  "an answer Stop left unread in the %s chat reopens its task until it is sent",
+  (where) =>
+    Effect.gen(function* () {
+      const test = yield* server(yield* database, { lanesEnabled: where === "lane" });
+      yield* test.start;
+      yield* test.ask("explain");
+      yield* test.startWork;
+      yield* test.call({ action: "add", title: "Delete?", quote: "Should the old cache go?" });
+      const thread = where === "lane" ? laneId : threadId;
+      if (where === "lane") {
+        yield* test.dispatch({
+          type: "thread.fork",
+          commandId: CommandId.make("fork"),
+          sourceThreadId: threadId,
+          targetThreadId: laneId,
+          sourcePoint: { type: "latest_stable" },
+          sideChat: true,
+          lane: true,
+          title: "Lane",
+          ...origin,
+        });
+        yield* test.ended(yield* test.send("work in the lane", { threadId: laneId }), "running");
+      }
+      const answerId = yield* test.steer(citing((yield* test.tasks)[0]!, "yes"), thread);
+      yield* test.tasksWaiting(0);
+      assert.strictEqual(yield* test.waiting, 0);
+
+      yield* test.stop(thread);
+      yield* test.tasksWaiting(1);
+      assert.strictEqual(yield* test.waiting, 1);
+      if (where === "lane") assert.strictEqual((yield* test.laneOf(laneId))?.status, "open");
+
+      yield* test.sendNow(answerId, thread);
+      yield* test.ended(answerId, "completed");
+      yield* test.tasksWaiting(0);
+      assert.deepInclude((yield* test.tasks)[0]?.closed, { by: "answer", messageId: answerId });
+      assert.lengthOf(
+        (yield* test.turns).filter((turn) => turn.text.includes("this message answers")),
+        1,
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
