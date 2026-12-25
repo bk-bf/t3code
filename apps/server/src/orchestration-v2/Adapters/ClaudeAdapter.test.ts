@@ -2,6 +2,7 @@
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeStream from "node:stream";
 
 import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
@@ -23,7 +24,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk/sdk-tools";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import {
   ChatAttachmentId,
   type ChatAttachment,
@@ -3823,6 +3824,83 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       assert.equal(yield* cut([...secondCall, result(11, 10), answer(12)]), uuid(12));
       assert.equal(yield* cut(secondCall, { rewound: true }), uuid(2));
       assert.equal(yield* cut(secondCall, { lane: false }), uuid(2));
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("a lane from a 300 MB transcript opens without blocking the event loop", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-long-" });
+      const projectDir = NodePath.join(configDir, "projects", "-workspace");
+      yield* fileSystem.makeDirectory(projectDir, { recursive: true });
+      const uuid = (index: number) => `eeeeeeee-0000-4000-8000-${String(index).padStart(12, "0")}`;
+      const transcriptBytes = 300_000_000;
+      const output = encodeJsonString('a "quoted" line of tool output\n'.repeat(400));
+      const rowBytes = output.length + 400;
+      const rows = 2 * Math.ceil(transcriptBytes / rowBytes / 2);
+      const row = (index: number) => {
+        const link = `"uuid":"${uuid(index)}","parentUuid":${index === 1 ? "null" : `"${uuid(index - 1)}"`}`;
+        const common = `${link},"sessionId":"${NATIVE_SESSION}","cwd":"/workspace","isSidechain":false,"timestamp":"2026-10-01T00:00:00.000Z"`;
+        return index % 2 === 1
+          ? `{${common},"type":"assistant","message":{"id":"msg-${index}","role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"tool-${index}","name":"Bash","input":{"command":${output}}}]}}\n`
+          : `{${common},"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-${index - 1}","content":${output}}]}}\n`;
+      };
+      const loopDelay = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const histogram = NodePerfHooks.monitorEventLoopDelay({ resolution: 10 });
+          histogram.enable();
+          return histogram;
+        }),
+        (histogram) => Effect.sync(() => histogram.disable()),
+      );
+      yield* Stream.range(1, rows, 32).pipe(
+        Stream.map(row),
+        Stream.encodeText,
+        Stream.run(fileSystem.sink(NodePath.join(projectDir, `${NATIVE_SESSION}.jsonl`))),
+      );
+      yield* Effect.acquireRelease(
+        Effect.sync(() => vi.stubEnv("CLAUDE_CONFIG_DIR", configDir)),
+        () => Effect.sync(() => vi.unstubAllEnvs()),
+      );
+      const realRunner = yield* ClaudeAdapter.ClaudeAgentSdkQueryRunner.pipe(
+        Effect.provide(
+          ClaudeAdapter.layerQueryRunner.pipe(
+            Layer.provide(PortScanner.layerTest),
+            Layer.provide(
+              Layer.succeed(
+                ProviderEventLoggers.ProviderEventLoggers,
+                ProviderEventLoggers.NoOpProviderEventLoggers,
+              ),
+            ),
+          ),
+        ),
+      );
+      const h = yield* makeClaudeHarness({
+        environment: { CLAUDE_CONFIG_DIR: configDir },
+        runtimePolicy: { cwd: "/workspace" },
+        query: { onForkSession: realRunner.forkSession },
+      });
+      yield* h.startTurn("Work");
+      yield* h.claude.emitAll([
+        F.assistantText("Done.", { uuid: uuid(rows - 3) }),
+        F.result({ result: "Done." }),
+      ]);
+      yield* h.awaitTerminal(1);
+      const turn = h.lastProviderTurn();
+      const forked = yield* h.runtime.forkThread({
+        sourceProviderThread: h.lastProviderThread(),
+        sourceProviderTurns: [turn],
+        providerTurnId: turn.id,
+        targetThreadId: ThreadId.make("thread-claude-lane"),
+        lane: {},
+      });
+
+      assert.equal(h.claude.forkCalls().at(-1)!.options.upToMessageId, uuid(rows - 2));
+      const copy = yield* fileSystem.stat(
+        NodePath.join(projectDir, `${forked.nativeThreadRef?.nativeId}.jsonl`),
+      );
+      assert.isAbove(Number(copy.size), transcriptBytes);
+      assert.isBelow(loopDelay.max / 1_000_000, 500);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 

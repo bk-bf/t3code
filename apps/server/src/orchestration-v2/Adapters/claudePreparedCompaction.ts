@@ -94,6 +94,36 @@ function parseTranscript(text: string, live = false): ReadonlyArray<Entry> | und
   return entries;
 }
 
+export function claudeEntryOutline(line: string): string {
+  let entry: unknown;
+  try {
+    entry = JSON.parse(line);
+  } catch {
+    return line;
+  }
+  if (typeof entry !== "object" || entry === null) return line;
+  const message = field(entry, "message");
+  const content = field(message, "content");
+  return JSON.stringify({
+    type: field(entry, "type"),
+    subtype: field(entry, "subtype"),
+    uuid: field(entry, "uuid"),
+    parentUuid: field(entry, "parentUuid"),
+    isSidechain: field(entry, "isSidechain"),
+    isCompactSummary: field(entry, "isCompactSummary"),
+    forkedFrom: field(entry, "forkedFrom"),
+    attachment: { type: field(field(entry, "attachment"), "type") },
+    message: {
+      id: field(message, "id"),
+      model: field(message, "model"),
+      stop_reason: field(message, "stop_reason"),
+      content: Array.isArray(content)
+        ? content.map((block) => ({ type: field(block, "type") }))
+        : undefined,
+    },
+  });
+}
+
 // A fork can also be opened from Claude itself. Never append to or delete someone else's work.
 export function isUnusedClaudeCompaction(text: string, interruptedCut?: string) {
   return unusedCompaction(parseTranscript(text), interruptedCut);
