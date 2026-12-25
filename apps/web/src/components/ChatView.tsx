@@ -623,6 +623,8 @@ function createPromptHistoryReader(input: {
   };
 }
 
+const selectShellOpenUserTaskCount = (shell: EnvironmentThreadShell | null) =>
+  shell?.openUserTaskCount ?? 0;
 const selectShellWorktreePath = (shell: EnvironmentThreadShell | null) =>
   shell?.worktreePath ?? null;
 
@@ -1213,6 +1215,19 @@ export default function ChatView(props: ChatViewProps) {
     : null;
   const originRef = origin === null || origin.kind === "workflow" ? null : origin.ref;
   const originTitle = useThreadTitle(originRef, environmentId);
+  const parentTasksRef =
+    !embedded &&
+    (activeThread?.lineage.sideChat === true ||
+      activeThread?.lineage.relationshipToParent === "subagent")
+      ? originRef
+      : null;
+  const parentUserTaskCount = useQuietThreadShellSelector(
+    parentTasksRef,
+    selectShellOpenUserTaskCount,
+  );
+  const parentTasksProjection = useQuietThreadProjection(
+    parentUserTaskCount === 0 ? null : parentTasksRef,
+  );
   // Named beside the thread when it is on another machine.
   const originEnvironmentId =
     delegatedFrom?.environmentId ??
@@ -4174,7 +4189,7 @@ export default function ChatView(props: ChatViewProps) {
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
     onToggleTerminal: toggleTerminalVisibilityStable,
     onToggleThreadPanel: toggleThreadPanelStable,
-    openUserTaskCount: serverThreadShell?.openUserTaskCount ?? 0,
+    openUserTaskCount: (serverThreadShell?.openUserTaskCount ?? 0) + parentUserTaskCount,
     onToggleRightPanel: toggleRightPanelStable,
   } satisfies PanelLayoutControlsProps;
   const rightPanelMaximizeShortcutLabel = shortcutLabelForCommand(
@@ -4215,7 +4230,11 @@ export default function ChatView(props: ChatViewProps) {
     worktreePath: detailsWorktreePath,
   } = activeThread;
   const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
-  const openUserTasks = (serverProjection?.thread.userTasks ?? []).filter(isOpenUserTask);
+  const parentUserTasks = parentTasksProjection?.projection.thread.userTasks ?? [];
+  const parentUserTaskIds = new Set(parentUserTasks.map((task) => task.id));
+  const openUserTasks = (serverProjection?.thread.userTasks ?? []).filter(
+    (task) => isOpenUserTask(task) && !parentUserTaskIds.has(task.id),
+  );
 
   const content = (
     <div
@@ -4930,6 +4949,15 @@ export default function ChatView(props: ChatViewProps) {
                   }}
                   taskList={detailsTaskList}
                   userTasks={openUserTasks}
+                  parentUserTasks={
+                    parentTasksRef === null
+                      ? null
+                      : {
+                          threadRef: parentTasksRef,
+                          title: originTitle,
+                          tasks: parentUserTasks.filter(isOpenUserTask),
+                        }
+                  }
                   onAnswerUserTask={canOperateThread ? answerUserTaskStable : undefined}
                 />
 
