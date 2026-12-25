@@ -134,7 +134,10 @@ import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import { loadProvidersWithCurrentModels, withNewestClaudeModel } from "../provider/newestClaudeModel.ts";
+import {
+  loadProvidersWithCurrentModels,
+  withNewestClaudeModel,
+} from "../provider/newestClaudeModel.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -3029,13 +3032,12 @@ const make = Effect.gen(function* () {
             ? (threadId === null) === (existing.threadId === null)
             : input.workspaceStrategy.type === existing.workspaceStrategy.type;
         // Unasked, reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
-        const workspaceStrategy =
-          workspaceKept
-            ? existing.workspaceStrategy
-            : yield* scheduledTaskWorkspaceStrategy(
-                threadId !== null || input.workspaceStrategy?.type === "root",
-                existing.projectId,
-              );
+        const workspaceStrategy = workspaceKept
+          ? existing.workspaceStrategy
+          : yield* scheduledTaskWorkspaceStrategy(
+              threadId !== null || input.workspaceStrategy?.type === "root",
+              existing.projectId,
+            );
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
