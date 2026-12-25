@@ -1,9 +1,12 @@
 import {
+  type ForkSessionOptions,
   forkSession,
   getSessionMessages,
   getSubagentMessages,
 } from "@anthropic-ai/claude-agent-sdk";
 import * as Schema from "effect/Schema";
+
+import { copySinceCompaction } from "./claudeLaneCopy.ts";
 
 // Bundled import.meta.main is always true; imports must have no side effects.
 const decodeHistoryOptions = Schema.decodeSync(
@@ -15,27 +18,33 @@ const decodeHistoryOptions = Schema.decodeSync(
       title: Schema.optionalKey(Schema.String),
       agentId: Schema.optionalKey(Schema.String),
       limit: Schema.optionalKey(Schema.Number),
+      sinceCompaction: Schema.optionalKey(Schema.Boolean),
     }),
   ),
 );
+
+const fork = async (sessionId: string, options: ForkSessionOptions) => {
+  const forked = await forkSession(sessionId, options);
+  const headMessageId = await getSessionMessages(forked.sessionId, options)
+    .then((messages) => messages.at(-1)?.uuid)
+    .catch(() => undefined);
+  return headMessageId === undefined ? forked : { ...forked, headMessageId };
+};
 
 export async function runClaudeHistoryWorker(
   method: string | undefined,
   sessionId: string | undefined,
   rawOptions: string | undefined,
 ): Promise<void> {
-  const { agentId, ...options } = decodeHistoryOptions(rawOptions ?? "{}");
+  const { agentId, sinceCompaction, ...options } = decodeHistoryOptions(rawOptions ?? "{}");
   if (!sessionId) throw new Error("Claude history session id is required.");
   const result =
     method === "getSessionMessages"
       ? await getSessionMessages(sessionId, options)
       : method === "forkSession"
-        ? await forkSession(sessionId, options).then(async (forked) => {
-            const headMessageId = await getSessionMessages(forked.sessionId, options)
-              .then((messages) => messages.at(-1)?.uuid)
-              .catch(() => undefined);
-            return headMessageId === undefined ? forked : { ...forked, headMessageId };
-          })
+        ? ((sinceCompaction === true
+            ? await copySinceCompaction({ ...options, sessionId }, () => fork(sessionId, options))
+            : undefined) ?? (await fork(sessionId, options)))
         : method === "getSubagentMessages" && agentId !== undefined
           ? await getSubagentMessages(sessionId, agentId, options)
           : (() => {

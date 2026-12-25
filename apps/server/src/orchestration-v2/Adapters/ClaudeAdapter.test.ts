@@ -3838,9 +3838,16 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       const output = encodeJsonString('a "quoted" line of tool output\n'.repeat(400));
       const rowBytes = output.length + 400;
       const rows = 2 * Math.ceil(transcriptBytes / rowBytes / 2);
+      const boundary = rows - 9;
       const row = (index: number) => {
-        const link = `"uuid":"${uuid(index)}","parentUuid":${index === 1 ? "null" : `"${uuid(index - 1)}"`}`;
+        const link = `"uuid":"${uuid(index)}","parentUuid":${index === 1 || index === boundary ? "null" : `"${uuid(index - 1)}"`}`;
         const common = `${link},"sessionId":"${NATIVE_SESSION}","cwd":"/workspace","isSidechain":false,"timestamp":"2026-10-01T00:00:00.000Z"`;
+        if (index === boundary) {
+          return `{${common},"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"auto","preservedMessages":{"anchorUuid":"${uuid(index + 1)}","uuids":["${uuid(index - 1)}"],"allUuids":["${uuid(index - 1)}"]}}}\n`;
+        }
+        if (index === boundary + 1) {
+          return `{${common},"type":"user","isCompactSummary":true,"message":{"role":"user","content":"Summary"}}\n`;
+        }
         return index % 2 === 1
           ? `{${common},"type":"assistant","message":{"id":"msg-${index}","role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"tool-${index}","name":"Bash","input":{"command":${output}}}]}}\n`
           : `{${common},"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-${index - 1}","content":${output}}]}}\n`;
@@ -3899,7 +3906,7 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       const copy = yield* fileSystem.stat(
         NodePath.join(projectDir, `${forked.nativeThreadRef?.nativeId}.jsonl`),
       );
-      assert.isAbove(Number(copy.size), transcriptBytes);
+      assert.isBelow(Number(copy.size), 1_000_000);
       assert.isBelow(loopDelay.max / 1_000_000, 500);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
