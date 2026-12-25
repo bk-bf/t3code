@@ -9,10 +9,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 // 3 can hold rows whose thread `group` an older decoder dropped; replay never resends it.
-export const ORCHESTRATION_CACHE_SCHEMA_VERSION = 4 as const;
+export const ORCHESTRATION_CACHE_SCHEMA_VERSION = 2004 as const;
 // Older caches may contain human turns that bypassed server history budgets.
 // 7 can hold deferred-turn folds, which a client that reads only 5 would open as work-only folds.
-export const ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION = 7 as const;
+export const ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION = 2007 as const;
 
 /**
  * The server snapshot the cached rows descend from. Written only for rows that have one, so a
@@ -36,8 +36,7 @@ export const StoredOrchestrationShellSnapshot = Schema.Struct({
 });
 
 export const StoredOrchestrationThreadSnapshot = Schema.Struct({
-  // 5 predates deferred-turn folds, so it still reads.
-  schemaVersion: Schema.Literals([5, ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION]),
+  schemaVersion: Schema.Literal(ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION),
   environmentId: EnvironmentId,
   threadId: ThreadId,
   snapshot: OrchestrationV2ThreadDetailSnapshot.mapFields((fields) => ({
