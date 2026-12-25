@@ -42,6 +42,7 @@ import {
   claudeCopyOf,
   claudeCursorInTranscript,
   claudeCompactedForkPoint,
+  claudeEntryOutline,
   claudePreparedCompactionTail,
   detachClaudeCompactionTasks,
   isUnusedClaudeCompaction,
@@ -66,11 +67,8 @@ import {
   type CanUseTool,
   type ElicitationRequest,
   type ElicitationResult,
-  forkSession as forkClaudeSession,
   type EffortLevel,
   type ForkSessionOptions,
-  type ForkSessionResult,
-  getSessionMessages,
   getSubagentMessages,
   type GetSubagentMessagesOptions,
   type HookCallback,
@@ -1592,7 +1590,7 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
     ),
     // Complete session histories have no status-probe size limit; stderr stays bounded.
     input.method === "forkSession" ? undefined : { maxStdoutBytes: Number.POSITIVE_INFINITY },
-  ).pipe(Effect.timeout("30 seconds"));
+  ).pipe(Effect.timeout(input.method === "forkSession" ? "2 minutes" : "30 seconds"));
   if (result.code !== 0) {
     return yield* new ClaudeAgentSdkQueryRunnerError({
       method: input.method,
@@ -1632,16 +1630,12 @@ function withoutClaudeCanUseToolShadowedWarning<A>(run: () => A): A {
 
 export interface ClaudeAgentSdkBindings {
   readonly query?: typeof query;
-  readonly forkSession?: typeof forkClaudeSession;
-  readonly getSessionMessages?: typeof getSessionMessages;
 }
 
 export const makeClaudeQueryRunner = (
   sdk: ClaudeAgentSdkBindings = {},
 ): Effect.Effect<ClaudeAgentSdkQueryRunnerShape, never, ClaudeQueryRunnerLayerEnv> => {
   const sdkQuery = sdk.query ?? query;
-  const sdkForkSession = sdk.forkSession ?? forkClaudeSession;
-  const sdkGetSessionMessages = sdk.getSessionMessages ?? getSessionMessages;
   return Effect.gen(function* () {
     const random = yield* SecureRandom.SecureRandom;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -2456,16 +2450,14 @@ export const makeClaudeQueryRunner = (
           },
         });
         const usesHostConfig = yield* sharesServerClaudeHome(path, input.environment);
-        const result: ForkSessionResult & { readonly headMessageId?: string } = usesHostConfig
-          ? yield* Effect.tryPromise({
-              try: () => sdkForkSession(input.sessionId, input.options),
-              catch: (cause) => queryRunnerError(cause, "forkSession"),
-            })
-          : yield* forkClaudeSessionInWorker(input).pipe(
-              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-              Effect.provideService(Path.Path, path),
-              Effect.mapError((cause) => queryRunnerError(cause, "forkSession")),
-            );
+        const result = yield* forkClaudeSessionInWorker({
+          ...input,
+          environment: usesHostConfig ? hostEnvironment : input.environment,
+        }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(Path.Path, path),
+          Effect.mapError((cause) => queryRunnerError(cause, "forkSession")),
+        );
         yield* logProtocolEvent({
           direction: "incoming",
           stage: "decoded",
@@ -2474,22 +2466,7 @@ export const makeClaudeQueryRunner = (
             sessionId: result.sessionId,
           },
         });
-        // The SDK remaps copied UUIDs. Capture the inherited head before the
-        // fork's first run appends messages.
-        const headMessageId = usesHostConfig
-          ? yield* Effect.tryPromise({
-              try: () =>
-                sdkGetSessionMessages(
-                  result.sessionId,
-                  input.options.dir === undefined ? {} : { dir: input.options.dir },
-                ),
-              catch: (cause) => queryRunnerError(cause, "getSessionMessages"),
-            }).pipe(
-              Effect.map((messages) => messages.at(-1)?.uuid),
-              Effect.orElseSucceed(() => undefined),
-            )
-          : result.headMessageId;
-        return headMessageId === undefined ? result : { ...result, headMessageId };
+        return result;
       }),
       subagentLaunchToolUseId: Effect.fn("ClaudeAgentSdkQueryRunner.subagentLaunchToolUseId")(
         function* (input: ClaudeAgentSdkSubagentLookupInput) {
@@ -16879,26 +16856,48 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             : { path: transcriptPath, text: yield* fileSystem.readFileString(transcriptPath) };
         });
 
+        const readTranscriptOutline = Effect.fn("ClaudeAdapter.readTranscriptOutline")(function* (
+          nativeThreadId: string,
+        ) {
+          const transcriptPath = yield* locateClaudeTranscript(nativeThreadId);
+          if (transcriptPath === undefined) return undefined;
+          const lines = yield* fileSystem
+            .stream(transcriptPath)
+            .pipe(
+              Stream.decodeText,
+              Stream.splitLines,
+              Stream.map(claudeEntryOutline),
+              Stream.runCollect,
+            );
+          return lines.join("\n");
+        });
+
         // A background compaction moves the thread to a copy whose entries have new ids, so a
         // cursor recorded before it names the source's entry; find the copy of it.
         const resolveCopiedCursor: (
           nativeThreadId: string,
           cursor: string,
+          outline?: ReturnType<typeof readTranscriptOutline>,
           visited?: ReadonlySet<string>,
         ) => Effect.Effect<string | undefined> = Effect.fn("ClaudeAdapter.resolveCopiedCursor")(
-          function* (nativeThreadId: string, cursor: string, visited = new Set<string>()) {
+          function* (
+            nativeThreadId: string,
+            cursor: string,
+            outline = readTranscriptOutline(nativeThreadId),
+            visited = new Set<string>(),
+          ) {
             if (visited.has(nativeThreadId)) return undefined;
             const seen = new Set(visited).add(nativeThreadId);
-            const transcript = yield* readTranscript(nativeThreadId);
+            const transcript = yield* outline;
             if (transcript === undefined) return undefined;
-            const found = claudeCursorInTranscript(transcript.text, cursor);
+            const found = claudeCursorInTranscript(transcript, cursor);
             if (found.uuid !== undefined) return found.uuid;
             for (const source of found.sources) {
-              const sourceCursor = yield* resolveCopiedCursor(source, cursor, seen);
+              const sourceCursor = yield* resolveCopiedCursor(source, cursor, undefined, seen);
               const copy =
                 sourceCursor === undefined
                   ? undefined
-                  : claudeCopyOf(transcript.text, source, sourceCursor);
+                  : claudeCopyOf(transcript, source, sourceCursor);
               if (copy !== undefined) return copy;
             }
             return undefined;
@@ -16927,17 +16926,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           sourceNativeThreadId: string,
           upToMessageId: string | undefined,
           prepared: ProviderAdapter.ProviderAdapterPreparedCompaction | undefined,
+          outline: ReturnType<typeof readTranscriptOutline>,
         ) {
           const transcript =
             upToMessageId === undefined
               ? undefined
-              : yield* readTranscript(sourceNativeThreadId).pipe(
-                  Effect.orElseSucceed(() => undefined),
-                );
+              : yield* outline.pipe(Effect.orElseSucceed(() => undefined));
           const compacted =
             transcript === undefined
               ? undefined
-              : claudeCompactedForkPoint(transcript.text, upToMessageId!);
+              : claudeCompactedForkPoint(transcript, upToMessageId!);
           if (compacted !== undefined)
             return { sessionId: sourceNativeThreadId, upToMessageId: compacted };
           return prepared?.sourceNativeThreadId === sourceNativeThreadId
@@ -16949,16 +16947,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           source: OrchestrationV2ProviderThread,
           sourceNativeThreadId: string,
           upToMessageId: string | undefined,
+          outline: ReturnType<typeof readTranscriptOutline>,
         ) {
           if (upToMessageId === undefined || source.nativeConversationHeadRef !== null)
             return undefined;
-          const transcript = yield* readTranscript(sourceNativeThreadId).pipe(
-            Effect.orElseSucceed(() => undefined),
-          );
+          const transcript = yield* outline.pipe(Effect.orElseSucceed(() => undefined));
           const cached =
             transcript === undefined
               ? undefined
-              : claudeCachedForkPoint(transcript.text, upToMessageId);
+              : claudeCachedForkPoint(transcript, upToMessageId);
           return cached === undefined
             ? undefined
             : { sessionId: sourceNativeThreadId, upToMessageId: cached };
@@ -18041,10 +18038,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               const sourceNativeThreadId = yield* getNativeThreadId(forkInput.sourceProviderThread);
               yield* closeLiveQueryForNativeThread(sourceNativeThreadId);
               const recordedCursor = yield* resolveClaudeForkUpToMessageId(forkInput);
+              const outline = yield* Effect.cached(readTranscriptOutline(sourceNativeThreadId));
               const upToMessageId =
                 recordedCursor === undefined
                   ? undefined
-                  : ((yield* resolveCopiedCursor(sourceNativeThreadId, recordedCursor)) ??
+                  : ((yield* resolveCopiedCursor(
+                      sourceNativeThreadId,
+                      recordedCursor,
+                      outline,
+                    )) ??
                     recordedCursor);
               // A moved project still has its transcript under the original cwd.
               // Let the SDK find the session by ID within this Claude home.
@@ -18056,11 +18058,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                         sourceNativeThreadId,
                         upToMessageId,
                         forkInput.lane.prepared,
+                        outline,
                       )
                     : yield* cachedLaneStart(
                         forkInput.sourceProviderThread,
                         sourceNativeThreadId,
                         upToMessageId,
+                        outline,
                       );
               const { sessionId, ...forkOptions }: ForkSessionOptions & { sessionId: string } =
                 start ?? {
