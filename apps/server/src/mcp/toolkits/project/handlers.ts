@@ -39,6 +39,10 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import {
+  loadProvidersWithCurrentModels,
+  withNewestClaudeModel,
+} from "../../../provider/newestClaudeModel.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
@@ -528,7 +532,7 @@ const launchesThread = McpToolAccess.startsThreads(
       let validatedModelSelection = input.modelSelection;
       if (!replaying && input.modelSelection !== undefined) {
         const requestedSelection = input.modelSelection;
-        const { instanceId, model } = requestedSelection;
+        const { instanceId } = requestedSelection;
         const registry = yield* ProviderRegistry.ProviderRegistry;
         // The thread runs in this folder, whose own provider config can add models and options.
         const cwd =
@@ -541,45 +545,20 @@ const launchesThread = McpToolAccess.startsThreads(
           const provider = OrchestrationMcp.withWorkspaceModels(providers, cwd).find(
             (candidate) => candidate.instanceId === instanceId,
           );
-          // Checked with the same provider snapshot that validates the options below.
-          yield* refuseAgentModePick({
-            callerRuntimeMode: context.limits.runtimeMode,
-            picked: requestedSelection.options,
-            descriptors: providerOptionDescriptors(provider),
-            held:
+          return yield* OrchestrationMcp.validateModelSelection(provider, requestedSelection, {
+            runtimeMode: context.limits.runtimeMode,
+            heldOptions:
               caller?.modelSelection.instanceId === instanceId
                 ? caller.modelSelection.options
                 : undefined,
+            // A task delegated over a link takes this environment's saved options, as a local one does.
+            savedIn:
+              linkOrigin !== undefined && input.delegatedFrom !== undefined
+                ? projectSettings
+                : undefined,
           });
-          if (provider === undefined) return requestedSelection;
-          const optionCatalogModel = OrchestrationMcp.modelCatalogSwitchedByOptions(
-            provider,
-            model,
-            requestedSelection.options,
-          );
-          if (optionCatalogModel === undefined) {
-            yield* OrchestrationMcp.requireAdvertisedModel(provider, model);
-          }
-          // A task delegated over a link takes this environment's saved options, as a local one does.
-          const savedOptions =
-            requestedSelection.options === undefined &&
-            linkOrigin !== undefined &&
-            input.delegatedFrom !== undefined &&
-            projectSettings !== undefined
-              ? OrchestrationMcp.savedModelOptions(projectSettings, provider, model)
-              : undefined;
-          if (savedOptions !== undefined) return { ...requestedSelection, options: savedOptions };
-          const options = yield* OrchestrationMcp.validateModelOptions(
-            provider,
-            model,
-            requestedSelection.options,
-            optionCatalogModel,
-          );
-          return options === undefined || options === requestedSelection.options
-            ? requestedSelection
-            : { ...requestedSelection, options };
         });
-        const checked = validateSelection(yield* registry.getProviders);
+        const checked = validateSelection(yield* loadProvidersWithCurrentModels(registry));
         validatedModelSelection = yield* cwd === undefined
           ? checked
           : checked.pipe(
@@ -652,7 +631,7 @@ const launchesThread = McpToolAccess.startsThreads(
       // project's effective defaults, as the composer does. Its mode stays
       // within the ceiling it was approved with.
       const projectDefaults = caller === undefined ? projectSettings : undefined;
-      const modelSelection =
+      const chosenSelection =
         launchedModel ??
         validatedModelSelection ??
         caller?.modelSelection ??
@@ -669,12 +648,13 @@ const launchesThread = McpToolAccess.startsThreads(
             }).selection
           : null) ??
         undefined;
-      if (modelSelection === undefined)
+      if (chosenSelection === undefined)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message:
             "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
         });
+      let modelSelection: ModelSelection = chosenSelection;
       let startedRuntimeMode =
         projectDefaults !== undefined && input.runtimeMode === undefined
           ? yield* resolveRuntimeMode(runtimeMode, projectDefaults.defaultRuntimeMode).pipe(
@@ -682,7 +662,10 @@ const launchesThread = McpToolAccess.startsThreads(
             )
           : runtimeMode;
       if (!replaying) {
-        const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+        const providers = yield* loadProvidersWithCurrentModels(
+          yield* ProviderRegistry.ProviderRegistry,
+        );
+        modelSelection = withNewestClaudeModel(providers, chosenSelection);
         startedRuntimeMode = yield* resolveRuntimeMode(startedRuntimeMode, input.runtimeMode, {
           modelSelection,
           supportedRuntimeModes: providers.find(

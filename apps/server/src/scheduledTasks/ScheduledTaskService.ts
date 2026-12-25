@@ -11,6 +11,7 @@ import {
   managedPolicyDeniedMessage,
   managedRuntimeModeDenial,
 } from "@t3tools/contracts/managedPolicy";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   type OrchestrationV2Run,
   OrchestrationV2ThreadReference,
@@ -66,6 +67,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import { loadProvidersWithCurrentModels, withNewestClaudeModel } from "../provider/newestClaudeModel.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -584,6 +587,21 @@ export const layer = Layer.effect(
     const mac = yield* Mac.Mac;
     const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+    const newestModelSelection = (selection: ModelSelection) =>
+      loadProvidersWithCurrentModels(providerRegistry).pipe(
+        Effect.map((providers) => withNewestClaudeModel(providers, selection)),
+      );
+    const newestFreshSessionSelection = Effect.fn(
+      "ScheduledTaskService.newestFreshSessionSelection",
+    )(function* (threadId: ThreadId) {
+      const shell = yield* threadManagement
+        .getThreadShell(threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (shell === null) return undefined;
+      const newest = yield* newestModelSelection(shell.modelSelection);
+      return newest.model === shell.modelSelection.model ? undefined : newest;
+    });
     const serviceScope = yield* Effect.scope;
     // Every outcome write names its own run, so a newer run's watch replaces the task's last one.
     // A steering task would otherwise leave one watch per occurrence on a turn that never ends.
@@ -1697,6 +1715,7 @@ export const layer = Layer.effect(
           threadId: ThreadId,
           projectId: ProjectId,
           retries: number,
+          modelSelection?: ModelSelection,
         ): ReturnType<typeof threadManagement.sendToThread> =>
           threadManagement
             .sendToThread({
@@ -1709,6 +1728,7 @@ export const layer = Layer.effect(
               attachments: [],
               mode: boundMode,
               ...(threadMode === "fresh_session" ? { freshContext: true } : {}),
+              ...(modelSelection === undefined ? {} : { modelSelection }),
               createdBy: active.createdBy,
               creationSource: active.creationSource,
             })
@@ -1722,7 +1742,7 @@ export const layer = Layer.effect(
                         Effect.flatMap((shell) =>
                           shell === null || shell.projectId === projectId
                             ? Effect.fail(error)
-                            : sendBound(threadId, shell.projectId, retries - 1),
+                            : sendBound(threadId, shell.projectId, retries - 1, modelSelection),
                         ),
                       ),
               }),
@@ -1732,14 +1752,20 @@ export const layer = Layer.effect(
         const dispatch =
           boundThreadId === null
             ? yield* Effect.exit(
-                resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
-                  Effect.flatMap((workspaceStrategy) =>
+                Effect.all({
+                  workspaceStrategy: resolveWorkspaceStrategy(
+                    active.projectId,
+                    active.workspaceStrategy,
+                  ),
+                  modelSelection: newestModelSelection(active.modelSelection),
+                }).pipe(
+                  Effect.flatMap(({ workspaceStrategy, modelSelection }) =>
                     threadLaunch.launch({
                       commandId,
                       projectId: active.projectId,
                       title: active.title,
                       titleRenamed: true,
-                      modelSelection: active.modelSelection,
+                      modelSelection,
                       runtimeMode: active.runtimeMode,
                       interactionMode: active.interactionMode,
                       workspaceStrategy,
@@ -1762,8 +1788,14 @@ export const layer = Layer.effect(
               )
             : yield* Effect.exit(
                 // The stored selection only seeds fresh threads. A bound run
-                // follows the thread's current provider, so it passes none.
-                sendBound(boundThreadId, active.projectId, 2).pipe(
+                // follows the thread's current model; a fresh session moves it on in its family.
+                (threadMode === "fresh_session"
+                  ? newestFreshSessionSelection(boundThreadId)
+                  : Effect.undefined
+                ).pipe(
+                  Effect.flatMap((modelSelection) =>
+                    sendBound(boundThreadId, active.projectId, 2, modelSelection),
+                  ),
                   Effect.map((sent) => ({
                     threadId: boundThreadId,
                     queued: sent.delivery === "queued",

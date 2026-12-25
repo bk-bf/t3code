@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
@@ -74,6 +75,7 @@ export interface ScheduledTaskDepsOptions {
   readonly sql?: SqlClient.SqlClient;
   readonly policy?: Parameters<typeof ManagedPolicy.layerTest>[0];
   readonly adapters?: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>;
+  readonly providers?: Effect.Effect<ReadonlyArray<ServerProvider>>;
   readonly scheduler?: Scheduler.Scheduler["Service"];
   readonly processRunner?: ProcessRunner.ProcessRunner["Service"];
   readonly decorateLaunch?: (
@@ -390,6 +392,13 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
     layerSecretRequests,
     layerSecretStore,
     layerProjectService,
+    Layer.effect(
+      ProviderRegistry.ProviderRegistry,
+      Effect.map(ProviderRegistry.ProviderRegistry, (registry) => ({
+        ...registry,
+        getProviders: options.providers ?? registry.getProviders,
+      })),
+    ).pipe(Layer.provide(ProviderRegistry.layerEmpty)),
   ).pipe(
     Layer.provideMerge(layerOrchestrator),
     Layer.provideMerge(layerManagedPolicy),
