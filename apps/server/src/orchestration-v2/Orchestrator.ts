@@ -8507,7 +8507,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             { id: command.messageId, text: command.text },
             yield* DateTime.now,
           )) {
-            yield* emit(events, command)({
+            yield* emit(
+              events,
+              command,
+            )({
               ...event,
               providerInstanceId: source.providerInstanceId,
             });
