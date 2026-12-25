@@ -1029,7 +1029,8 @@ export const ProviderEvents = {
           ingested: (event) =>
             event.type === "turn-item.updated" &&
             event.payload.id === steer.id &&
-            event.payload.status === input.status,
+            (event.payload.status === input.status ||
+              (input.status === "cancelled" && event.payload.startedAt === null)),
         };
       }),
     ),

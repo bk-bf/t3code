@@ -108,14 +108,16 @@ export function userTasksAnsweredBy(
     .map(({ id, title }) => ({ id, title }));
 }
 
+export const userTasksClosedBy = (tasks: ReadonlyArray<UserTask>, messageId: MessageId) =>
+  tasks.filter((task) => task.closed?.by === "answer" && task.closed.messageId === messageId);
+
 /** A cancelled answer never reached the agent, so its tasks wait again. Undefined: it had none. */
 export function userTasksAfterCancelledAnswer(
   tasks: ReadonlyArray<UserTask>,
   messageId: MessageId,
 ): ReadonlyArray<UserTask> | undefined {
-  const answered = (task: UserTask) =>
-    task.closed?.by === "answer" && task.closed.messageId === messageId;
-  return tasks.some(answered)
-    ? tasks.map((task) => (answered(task) ? reopened(task) : task))
-    : undefined;
+  const answered = userTasksClosedBy(tasks, messageId);
+  return answered.length === 0
+    ? undefined
+    : tasks.map((task) => (answered.includes(task) ? reopened(task) : task));
 }
