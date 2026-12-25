@@ -1723,7 +1723,7 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
     ),
     // Complete session histories have no status-probe size limit; stderr stays bounded.
     input.method === "forkSession" ? undefined : { maxStdoutBytes: Number.POSITIVE_INFINITY },
-  ).pipe(Effect.timeout("30 seconds"));
+  ).pipe(Effect.timeout(input.method === "forkSession" ? "2 minutes" : "30 seconds"));
   if (result.code !== 0) {
     return yield* new ClaudeAgentSdkQueryRunnerError({
       method: input.method,
@@ -18427,17 +18427,23 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const resolveCopiedCursor: (
           nativeThreadId: string,
           cursor: string,
+          transcriptRead?: ReturnType<typeof readTranscript>,
           visited?: ReadonlySet<string>,
         ) => Effect.Effect<string | undefined> = Effect.fn("ClaudeAdapter.resolveCopiedCursor")(
-          function* (nativeThreadId: string, cursor: string, visited = new Set<string>()) {
+          function* (
+            nativeThreadId: string,
+            cursor: string,
+            transcriptRead = readTranscript(nativeThreadId),
+            visited = new Set<string>(),
+          ) {
             if (visited.has(nativeThreadId)) return undefined;
             const seen = new Set(visited).add(nativeThreadId);
-            const transcript = yield* readTranscript(nativeThreadId);
+            const transcript = yield* transcriptRead;
             if (transcript === undefined) return undefined;
             const found = claudeCursorInTranscript(transcript.entries, cursor);
             if (found.uuid !== undefined) return found.uuid;
             for (const source of found.sources) {
-              const sourceCursor = yield* resolveCopiedCursor(source, cursor, seen);
+              const sourceCursor = yield* resolveCopiedCursor(source, cursor, undefined, seen);
               const copy =
                 sourceCursor === undefined
                   ? undefined
@@ -18470,13 +18476,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           sourceNativeThreadId: string,
           upToMessageId: string | undefined,
           prepared: ProviderAdapter.ProviderAdapterPreparedCompaction | undefined,
+          transcriptRead: ReturnType<typeof readTranscript>,
         ) {
           const transcript =
             upToMessageId === undefined
               ? undefined
-              : yield* readTranscript(sourceNativeThreadId, { live: true }).pipe(
-                  Effect.orElseSucceed(() => undefined),
-                );
+              : yield* transcriptRead.pipe(Effect.orElseSucceed(() => undefined));
           const compacted =
             transcript === undefined
               ? undefined
@@ -18492,12 +18497,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           source: OrchestrationV2ProviderThread,
           sourceNativeThreadId: string,
           upToMessageId: string | undefined,
+          transcriptRead: ReturnType<typeof readTranscript>,
         ) {
           if (upToMessageId === undefined || source.nativeConversationHeadRef !== null)
             return undefined;
-          const transcript = yield* readTranscript(sourceNativeThreadId, { live: true }).pipe(
-            Effect.orElseSucceed(() => undefined),
-          );
+          const transcript = yield* transcriptRead.pipe(Effect.orElseSucceed(() => undefined));
           const cached =
             transcript === undefined
               ? undefined
@@ -19643,10 +19647,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               const sourceNativeThreadId = yield* getNativeThreadId(forkInput.sourceProviderThread);
               yield* closeLiveQueryForNativeThread(sourceNativeThreadId);
               const recordedCursor = yield* resolveClaudeForkUpToMessageId(forkInput);
+              const transcriptRead = yield* Effect.cached(
+                readTranscript(sourceNativeThreadId, { live: true }),
+              );
               const upToMessageId =
                 recordedCursor === undefined
                   ? undefined
-                  : ((yield* resolveCopiedCursor(sourceNativeThreadId, recordedCursor)) ??
+                  : ((yield* resolveCopiedCursor(
+                      sourceNativeThreadId,
+                      recordedCursor,
+                      transcriptRead,
+                    )) ??
                     recordedCursor);
               // A moved project still has its transcript under the original cwd.
               // Let the SDK find the session by ID within this Claude home.
@@ -19658,11 +19669,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                         sourceNativeThreadId,
                         upToMessageId,
                         forkInput.lane.prepared,
+                        transcriptRead,
                       )
                     : yield* cachedLaneStart(
                         forkInput.sourceProviderThread,
                         sourceNativeThreadId,
                         upToMessageId,
+                        transcriptRead,
                       );
               const { sessionId, ...forkOptions }: ForkSessionOptions & { sessionId: string } =
                 start ?? {
