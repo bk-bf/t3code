@@ -1131,6 +1131,23 @@ it.effect("a short file save starts the main chat, and the message behind it ope
   }).pipe(Effect.scoped),
 );
 
+it.effect("a message between a turn and the queued one behind it opens a lane", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true, { holdFileSave: true });
+    yield* test.send("second", { creationSource: "server" });
+    yield* test.endTurn("build");
+    const first = yield* Effect.forkChild(test.send("first"), { startImmediately: true });
+    yield* test.saveFiles;
+    yield* Fiber.join(first);
+    yield* test.turnRunning(test.lane("first"));
+    const main = yield* test.main;
+    assert.deepEqual(
+      main.runs.map((run) => run.userMessageId),
+      ["message:build", "message:second"],
+    );
+  }).pipe(Effect.scoped),
+);
+
 it.effect("a turn that follows a stop is busy before its provider has started", () =>
   Effect.gen(function* () {
     const test = yield* setup(true);
