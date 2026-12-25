@@ -4206,6 +4206,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     messageId: MessageId,
     message: string,
     now: DateTime.Utc,
+    title = "Steer delivery not confirmed",
   ) => ({
     type: "turn-item.updated" as const,
     threadId: item.threadId,
@@ -4227,7 +4228,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ordinal: item.ordinal,
       type: "system_notice" as const,
       status: "completed" as const,
-      title: "Steer delivery not confirmed",
+      title,
       message,
       startedAt: now,
       completedAt: now,
@@ -9767,8 +9768,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...unconfirmedSteerNotice(
             { ...existingItem, runId: steerFollowUpSource.id },
             command.messageId,
-            `Stop came before the agent confirmed reading this message, so it waits in the queue. The agent may have seen it already: send it now, or remove it from the queue if it is no longer needed. "${command.text}"`,
+            existingItem.startedAt === null
+              ? `The agent had not read your message when you pressed Stop. It waits in the queue: "${command.text}"`
+              : `The agent may have read this message before Stop, so check before you send it again. It waits in the queue: "${command.text}"`,
             now,
+            existingItem.startedAt === null ? "Message waits in the queue" : undefined,
           ),
           providerInstanceId: steerFollowUpSource.providerInstanceId,
         });
