@@ -263,6 +263,16 @@ describe("reply box clear of the passage", () => {
       expect(box().bottom).toBeLessThanOrEqual(600);
       expect(box().top).toBeGreaterThan(300);
     });
+    const rest = document.createElement("div");
+    rest.style.cssText = "position:absolute;top:6000px;width:1px;height:1px";
+    viewport.append(rest);
+    viewport.scrollTop = 1e6;
+    await vi.waitFor(() => {
+      expect(source.sourceAnchor.range.getBoundingClientRect().bottom).toBeLessThan(0);
+      expect(box().top).toBeLessThan(20);
+      expect(box().top).toBeGreaterThanOrEqual(0);
+      expect(textarea()!.closest("[data-anchor-hidden]")).toBeNull();
+    });
     expect(textarea()?.value).toBe("Yes, but keep");
   });
 });
