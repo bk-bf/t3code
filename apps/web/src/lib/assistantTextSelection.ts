@@ -1,5 +1,6 @@
 import { type AssistantCitation } from "@t3tools/contracts";
 
+import { resolveMarkdownFileLink } from "@t3tools/shared/markdownLinks";
 import { MARKDOWN_CHROME_SELECTOR, mathWrapperOf } from "@t3tools/shared/markdownClipboard";
 
 export {
@@ -20,6 +21,7 @@ export type AssistantCitationSourceAnchor = {
   viewport: HTMLElement;
   /** Where Cite was clicked, relative to `source`. */
   clickedAt?: { x: number; y: number };
+  clearOfText?: boolean;
 };
 
 export function findAssistantCitationSourceAnchor(
@@ -50,7 +52,22 @@ type TextChunk = { node: Text | Element; start: number; end: number };
 
 const isText = (node: Node): node is Text => node.nodeType === 3;
 
-function readAssistantText(root: HTMLElement) {
+const FILE_CHIP_MARKDOWN = /^(?:`(?<code>.+)`|\[(?<label>.*)\]\((?<target>.*)\))$/s;
+const SKILL_CHIP_MARKDOWN = /^[$/@]\S+$/;
+
+function chipTextAsWritten(element: Element): string | null {
+  const written = element.getAttribute("data-written-text");
+  if (written !== null) return written;
+  const markdown = element.getAttribute("data-markdown-copy") ?? "";
+  if (SKILL_CHIP_MARKDOWN.test(markdown)) return markdown;
+  const { code, label, target } = FILE_CHIP_MARKDOWN.exec(markdown)?.groups ?? {};
+  const path = code ?? target;
+  if (path === undefined) return null;
+  const linkedWithoutProject = resolveMarkdownFileLink(path) !== null;
+  return linkedWithoutProject ? element.textContent : (code ?? label ?? null);
+}
+
+function readAssistantText(root: HTMLElement, chipsAsWritten = false) {
   const parts: string[] = [];
   const chunks: TextChunk[] = [];
   let length = 0;
@@ -75,6 +92,11 @@ function readAssistantText(root: HTMLElement) {
     }
     if (node.nodeType !== 1) return;
     const element = node as Element;
+    const chipText = chipsAsWritten ? chipTextAsWritten(element) : null;
+    if (chipText !== null) {
+      append(element, chipText);
+      return;
+    }
     if (element.matches(EXCLUDED_SELECTOR)) return;
     const block = element.matches(BLOCK_SELECTOR);
     if (block || element.tagName === "BR") separator = true;
@@ -212,8 +234,12 @@ export function resolveAssistantCitationRange(
   selector: AssistantTextSelector,
 ): Range | null {
   if (excludedAncestor(root) !== null) return null;
-  const stream = readAssistantText(root);
-  const match = findAssistantCitationText(stream.text, selector);
+  let stream = readAssistantText(root);
+  let match = findAssistantCitationText(stream.text, selector);
+  if (match === null) {
+    stream = readAssistantText(root, true);
+    match = findAssistantCitationText(stream.text, selector);
+  }
   if (match === null) return null;
 
   const start = rawTextOffset(stream.text, match.start);

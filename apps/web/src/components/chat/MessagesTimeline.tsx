@@ -2189,7 +2189,7 @@ function getItemType(item: MessagesTimelineRow) {
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
-  const laneThreadId = laneOfRow(row);
+  const laneThreadId = row.kind === "message" && row.namesLane ? laneOfRow(row) : undefined;
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isWorkLogEvent =
     row.kind === "event" &&

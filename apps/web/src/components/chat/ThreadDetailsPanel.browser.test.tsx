@@ -14,11 +14,12 @@ import {
   type UserTask,
   type VcsRef,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const decodeIssueLink = Schema.decodeUnknownSync(ThreadIssueLink);
 const SCRATCH_ROOT = "/home/user/.t3/scratch";
@@ -72,6 +73,22 @@ vi.mock(import("~/components/files/projectFilesQueryState"), async (importOrigin
         isFile: data !== null,
         refresh,
       };
+    }) as never,
+  };
+});
+
+const userTaskUpdates = vi.hoisted(() => ({ run: vi.fn() }));
+vi.mock(import("~/state/use-orchestration-command"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const { threadEnvironment } = await import("~/state/threads");
+  return {
+    ...actual,
+    useOrchestrationCommand: ((command: unknown, ...rest: unknown[]) => {
+      const run = (actual.useOrchestrationCommand as (...args: unknown[]) => unknown)(
+        command,
+        ...rest,
+      );
+      return command === threadEnvironment.updateUserTask ? userTaskUpdates.run : run;
     }) as never,
   };
 });
@@ -199,6 +216,7 @@ import { useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
+import { toastManager } from "../ui/toast";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
 
 const threadRef: ScopedThreadRef = {
@@ -316,7 +334,7 @@ function Panel({
   onMachines?: boolean;
   withScripts?: boolean;
   userTasks?: ReadonlyArray<UserTask>;
-  onAnswerUserTask?: (passage: AssistantCitation) => void;
+  onAnswerUserTask?: (passage: AssistantCitation, activation: string) => void;
 }) {
   const noop = () => {};
   const scriptResult = async () => ({ ok: true }) as never;
@@ -528,11 +546,10 @@ it("hands the passage of a task to the composer, and only to someone who may ans
     <Panel fixture={fixture} userTasks={tasks} onAnswerUserTask={onAnswer} />,
   );
   await page.getByRole("button", { name: "Answer Merge the faster path?" }).click();
-  expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
-    version: 1,
-    ...threadRef,
-    ...tasks[0]!.passage,
-  });
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith(
+    { version: 1, ...threadRef, ...tasks[0]!.passage },
+    screen.router!.state.location.state.assistantCitationActivation,
+  );
 
   await screen.rerender(<Panel fixture={fixture} userTasks={tasks} />);
   await expect
@@ -541,4 +558,70 @@ it("hands the passage of a task to the composer, and only to someone who may ans
   await expect
     .element(page.getByRole("button", { name: /^(Answer|Dismiss) / }))
     .not.toBeInTheDocument();
+});
+
+it("renames a task in place, and keeps the old title on Escape and when emptied", async () => {
+  using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+  userTaskUpdates.run.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  await using _screen = await render(
+    <Panel
+      fixture={fixture}
+      userTasks={[userTask("a", "Keep the old save?")]}
+      onAnswerUserTask={() => {}}
+    />,
+  );
+  const title = page.getByRole("button", { name: "Keep the old save?", exact: true });
+  const input = page.getByRole("textbox", { name: "Task title" });
+
+  for (const [typed, key] of [
+    ["Something else", "{Escape}"],
+    ["  ", "{Enter}"],
+  ] as const) {
+    await title.dblClick();
+    await expect.element(input).toHaveFocus();
+    await input.fill(typed);
+    await userEvent.keyboard(key);
+    await expect.element(title).toBeVisible();
+  }
+  expect(userTaskUpdates.run).not.toHaveBeenCalled();
+
+  await title.dblClick();
+  await input.fill(" Keep the save from 0.7? ");
+  await userEvent.keyboard("{Enter}");
+  expect(userTaskUpdates.run).toHaveBeenCalledExactlyOnceWith({
+    environmentId: threadRef.environmentId,
+    input: {
+      threadId: threadRef.threadId,
+      change: { type: "edit", id: "a", title: "Keep the save from 0.7?" },
+    },
+  });
+  await expect.element(input).not.toBeInTheDocument();
+});
+
+it("shows the old title and the error when a rename fails", async () => {
+  using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+  userTaskUpdates.run
+    .mockReset()
+    .mockResolvedValue(AsyncResult.failure(Cause.fail(new Error("The thread is read-only."))));
+  const toast = vi.spyOn(toastManager, "add");
+  onTestFinished(() => toast.mockRestore());
+  await using _screen = await render(
+    <Panel
+      fixture={fixture}
+      userTasks={[userTask("a", "Keep the old save?")]}
+      onAnswerUserTask={() => {}}
+    />,
+  );
+  const title = page.getByRole("button", { name: "Keep the old save?", exact: true });
+  await title.dblClick();
+  await page.getByRole("textbox", { name: "Task title" }).fill("Another title");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(toast).toHaveBeenCalledWith({
+      type: "error",
+      title: "Failed to rename task",
+      description: "The thread is read-only.",
+    }),
+  );
+  await expect.element(title).toBeVisible();
 });

@@ -1,13 +1,15 @@
 import { StrictMode } from "react";
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import "~/index.css";
 import { act, render } from "../../../test/render";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
+import { ThreadDetailsUserTasks } from "./ThreadDetailsUserTasks";
 
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
@@ -39,6 +41,8 @@ function Card({
   automationRows = 0,
   serverOverflowRows = 0,
   issueListRows = 0,
+  userTasks = 0,
+  height = placement.height,
 }: {
   threadRef: ScopedThreadRef;
   inline: boolean;
@@ -51,7 +55,10 @@ function Card({
   serverOverflowRows?: number;
   /** Rows of 100px that expanded linked issues add, which density ignores. */
   issueListRows?: number;
+  userTasks?: number;
+  height?: number;
 }) {
+  const cardPlacement = { ...placement, height };
   return (
     // The web root renders in StrictMode, which re-runs ref callbacks on every mount.
     <StrictMode>
@@ -63,8 +70,8 @@ function Card({
           previewKey: null,
           measureDetailsCard: () => {},
           detailsCardTopInset: 0,
-          preferredDetailsCard: placement,
-          detailsCardPlacement: inline ? placement : null,
+          preferredDetailsCard: cardPlacement,
+          detailsCardPlacement: inline ? cardPlacement : null,
         }}
       >
         <ThreadDetailsCard
@@ -75,6 +82,23 @@ function Card({
         >
           {(density) => (
             <>
+              <ThreadDetailsUserTasks
+                threadRef={threadRef}
+                tasks={Array.from({ length: userTasks }, (_, index) => ({
+                  id: `task-${index}`,
+                  title: `Merge the faster path number ${index + 1} before the release?`,
+                  passage: {
+                    messageId: MessageId.make("message"),
+                    text: "Merge?",
+                    start: 0,
+                    end: 6,
+                    prefix: "",
+                    suffix: "",
+                  },
+                  createdAt: "2026-12-24T15:46:00.000Z",
+                }))}
+                onAnswer={() => {}}
+              />
               <p style={{ height: density === "full" ? rows * 100 : 50 }}>
                 Details for {threadRef.threadId}
               </p>
@@ -112,4 +136,47 @@ it("reopens after a normal close", async () => {
   await expect.element(page.getByText("Details for thread-b")).not.toBeInTheDocument();
   await setOpen(true);
   await expect.element(page.getByText("Details for thread-b")).toBeVisible();
+});
+
+it.each([
+  { place: "beside the chat", inline: true, others: 5, room: 720 },
+  { place: "in the phone's popover", inline: false, others: 5, room: 700 },
+])("keeps a growing list of tasks inside the card, $place", async ({ inline, others, room }) => {
+  using fixture = setup();
+  await page.viewport(inline ? 1200 : 390, 830);
+  const card = (userTasks: number) => (
+    <Card
+      threadRef={threadB}
+      inline={inline}
+      fixture={fixture}
+      rows={others}
+      userTasks={userTasks}
+      height={room}
+    />
+  );
+  await using screen = await render(card(1));
+  if (!inline) {
+    await act(() => useRightPanelStore.getState().setThreadPanelOpen(threadB, "popover", true));
+  }
+  for (const count of [1, 2, 5, 12]) {
+    await screen.rerender(card(count));
+    await vi.waitFor(() => {
+      const list = document.querySelector<HTMLElement>("[data-thread-details-user-task-list]")!;
+      const viewport = list.querySelector<HTMLElement>("[data-slot=scroll-area-viewport]")!;
+      const frame = list.closest<HTMLElement>("[data-thread-details-card]")!;
+      const frameScroller = [...frame.querySelectorAll<HTMLElement>("*")].filter(
+        (element) =>
+          element.contains(list) &&
+          element !== list &&
+          /auto|scroll/.test(getComputedStyle(element).overflowY),
+      );
+      expect(list.querySelectorAll("li")).toHaveLength(count);
+      expect(frame.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+      for (const element of frameScroller) {
+        expect(element.scrollHeight - element.clientHeight).toBeLessThanOrEqual(1);
+      }
+      expect(viewport.scrollHeight > viewport.clientHeight + 1).toBe(count > 2);
+      expect(viewport.clientHeight).toBeGreaterThanOrEqual(count > 2 ? 80 : 30);
+    });
+  }
 });

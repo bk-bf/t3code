@@ -74,4 +74,23 @@ describe("arrangeLaneRows", () => {
       "main-2",
     ]);
   });
+
+  it("names an open lane once per run of its messages, and a merged one only by its own rows", () => {
+    const other = ThreadId.make("other-lane");
+    const replies = [
+      message("ask", laneId),
+      message("reply", laneId),
+      message("main"),
+      message("more", laneId),
+      message("other-ask", other),
+      message("last", laneId),
+    ];
+    const named = (lanes: ReadonlyArray<ThreadLane>) =>
+      arrangeLaneRows(replies, lanes, new Set([laneId])).flatMap((row) =>
+        row.kind === "message" && row.namesLane ? [row.id] : [],
+      );
+    const openOther = { ...lane, threadId: other };
+    expect(named([lane, openOther])).toEqual(["ask", "more", "other-ask", "last"]);
+    expect(named([merged, openOther])).toEqual(["other-ask"]);
+  });
 });
