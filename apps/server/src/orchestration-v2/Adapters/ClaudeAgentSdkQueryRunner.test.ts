@@ -415,7 +415,7 @@ it.effect("starts the next CLI of a session once the closed one has exited", () 
             if (clis.length === 1) answer.reject(new Error("The first CLI rejects a Stop."));
             return {
               next: async () => ({ done: false, value: init }),
-              interrupt: () => answer.promise,
+              request: () => answer.promise,
               // The SDK rejects the interrupts that wait, and every later one.
               close: () => answer.reject(new Error("Query closed before response received")),
             } as unknown as ClaudeSdk.Query;

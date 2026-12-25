@@ -1076,6 +1076,7 @@ async function sendClaudeControlRequest(
   queryRuntime: ClaudeQuery,
   request: {
     readonly subtype:
+      | "interrupt"
       | "mcp_call"
       | "list_permission_rules"
       | "rename_session"
@@ -2639,7 +2640,10 @@ export const makeClaudeQueryRunner = (
         interrupt: Effect.tryPromise({
           try: () => {
             stopped = true;
-            return queryRuntime.interrupt();
+            return sendClaudeControlRequest(queryRuntime, {
+              subtype: "interrupt",
+              cancel_queued: true,
+            });
           },
           catch: (cause) => queryRunnerError(cause, "interrupt"),
         }).pipe(
@@ -11926,6 +11930,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : undefined;
           if (dropped === undefined || lifecycle === null) return;
           context.pendingSteers.delete(lifecycle.uuid);
+          if (stoppedTurns.has(context.providerTurnId)) {
+            yield* emitSteerStatus(context, dropped.messageId, "cancelled");
+          }
           // The follow-up turn sends the same files and notes again.
           if (
             dropped.appContextOffered !== undefined &&
@@ -11990,6 +11997,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           input.context.pendingSteers.clear();
           const currentQuery = yield* Ref.get(queryContext);
           for (const [, { messageId, liveQuery }] of droppedSteers) {
+            if (stoppedTurns.has(input.context.providerTurnId)) continue;
             const exited = liveQuery !== currentQuery || liveQuery.streamEnded;
             if (input.status !== "interrupted" && exited) continue;
             yield* emitSteerStatus(
