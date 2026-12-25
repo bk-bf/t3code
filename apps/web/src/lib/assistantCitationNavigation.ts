@@ -139,10 +139,11 @@ export function assistantCitationRoute(
 export function assistantCitationNavigation(
   citation: AssistantCitation,
   parentThreadId: ThreadId | null,
+  activation: string = randomUUID(),
 ) {
   return {
     ...assistantCitationRoute(citation, parentThreadId),
-    state: { assistantCitationActivation: randomUUID() },
+    state: { assistantCitationActivation: activation },
   };
 }
 
@@ -155,13 +156,14 @@ export function openAssistantCitation(
   navigate: ReturnType<typeof useNavigate>,
   citation: AssistantCitation,
   parentThreadId: ThreadId | null,
+  activation: string = randomUUID(),
 ) {
   const threadRef = scopeThreadRef(citation.environmentId, citation.threadId);
   if (revealThreadPopout(threadRef)) {
-    showThreadPopoutCitation(threadRef, { citation, activation: randomUUID() });
+    showThreadPopoutCitation(threadRef, { citation, activation });
     return;
   }
-  void navigate(assistantCitationNavigation(citation, parentThreadId));
+  void navigate(assistantCitationNavigation(citation, parentThreadId, activation));
 }
 
 /**

@@ -819,11 +819,39 @@ export default function ChatView(props: ChatViewProps) {
   const citationActivation = poppedOut
     ? (popoutCitation?.activation ?? "")
     : (routeCitationKey ?? routeCitationHref ?? "");
+  const citeAssistantText = (
+    citation: AssistantCitation,
+    sourceAnchor?: AssistantCitationSourceAnchor,
+  ) => {
+    const inserted = composerRef.current?.citeAssistantText(citation, sourceAnchor) ?? false;
+    if (!inserted) {
+      toastManager.add({
+        type: "warning",
+        title: gt`The composer is not ready`,
+        description: gt`Try citing the selection after the connection or pending input is resolved.`,
+      });
+    }
+    return inserted;
+  };
+  const [answeringPassage, setAnsweringPassage] = useState<{
+    citation: AssistantCitation;
+    activation: string;
+  } | null>(null);
+  const openAnswerBox = useStableCallback((sourceAnchor: AssistantCitationSourceAnchor | null) => {
+    if (answeringPassage === null) return;
+    setAnsweringPassage(null);
+    citeAssistantText(answeringPassage.citation, sourceAnchor ?? undefined);
+  });
+  const answersCitation = answeringPassage?.activation === citationActivation;
   const citationRequest = (
     locationCitation &&
     locationCitation.environmentId === environmentId &&
     locationCitation.threadId === threadId
-      ? { citation: locationCitation, key: citationActivation }
+      ? {
+          citation: locationCitation,
+          key: citationActivation,
+          ...(answersCitation ? { onRevealed: openAnswerBox } : {}),
+        }
       : null
   ) as AssistantCitationRequest | null;
   useSideChatCitationReveal(
@@ -832,6 +860,11 @@ export default function ChatView(props: ChatViewProps) {
     citationActivation,
   );
   const citationHistory = useCitedHistory(citationRequest);
+  const answerSourceMissing = answersCitation && citationHistory._tag === "failed";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cites the passage in the composer without its source once the history load, an external request, has failed
+  useEffect(() => {
+    if (answerSourceMissing) openAnswerBox(null);
+  }, [answerSourceMissing, openAnswerBox]);
   const { resolvedTheme } = useTheme();
   const composerRuntimeMode = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.runtimeMode ?? null,
@@ -854,24 +887,11 @@ export default function ChatView(props: ChatViewProps) {
   const composerFilesRef = useRef<ComposerFileAttachment[]>([]);
   const composerTerminalContextsRef = useRef<TerminalContextDraft[]>([]);
   const branchToolbarRef = useRef<BranchToolbarHandle>(null);
-  const citeAssistantText = (
-    citation: AssistantCitation,
-    sourceAnchor?: AssistantCitationSourceAnchor,
-  ) => {
-    const inserted = composerRef.current?.citeAssistantText(citation, sourceAnchor) ?? false;
-    if (!inserted) {
-      toastManager.add({
-        type: "warning",
-        title: gt`The composer is not ready`,
-        description: gt`Try citing the selection after the connection or pending input is resolved.`,
-      });
-    }
-    return inserted;
-  };
   const citeAssistantTextStable = useStableCallback(citeAssistantText);
-  const answerUserTaskStable = useStableCallback((passage: AssistantCitation) => {
-    citeAssistantText(passage);
-  });
+  const answerUserTaskStable = useStableCallback(
+    (citation: AssistantCitation, activation: string) =>
+      setAnsweringPassage({ citation, activation }),
+  );
   const replyToResponseStable = useStableCallback((response: ResponseContextRecord) => {
     const accepted = composerRef.current?.replyToResponse(response) ?? false;
     if (!accepted) {

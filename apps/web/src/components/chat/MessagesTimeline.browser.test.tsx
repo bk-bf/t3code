@@ -58,6 +58,8 @@ import { TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
+import { createAssistantTextSelector, findPassages } from "@t3tools/shared/assistantCitations";
+import { toastManager } from "../ui/toast";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 
 const environmentQuery = vi.hoisted(() => ({
@@ -1443,6 +1445,76 @@ describe("MessagesTimeline citations", () => {
     });
   });
 
+  it("marks a passage saved without the project's folder where the chat draws chips", async () => {
+    const text = [
+      "**The frames.** Can I delete the frames in `~/upscale-scratch/ngtest` on the desktop? I recommend yes.",
+      "Is the limit in `src/limits.ts:12` right?",
+      "Should [main.ts:4](src/main.ts:4) and `/etc/hosts` stay as they are?",
+      "Does [Forks](t3-thread://v2/environment-local/thread-forks) take this over?",
+      "May I run $report on it?",
+    ].join("\n\n");
+    const saved = [
+      "The frames. Can I delete the frames in ~/upscale-scratch/ngtest on the desktop? I recommend yes.",
+      "Is the limit in src/limits.ts:12 right?",
+      "Should main.ts:4 and hosts stay as they are?",
+      "Does Forks take this over?",
+      "May I run $report on it?",
+    ].join("\n");
+    const reveal = (activation: string, quote: string) => {
+      const [place] = findPassages(saved, quote);
+      return {
+        key: activation,
+        citation: {
+          ...CITATION_REQUEST.citation,
+          ...createAssistantTextSelector(saved, place!.start, place!.end)!,
+        },
+      };
+    };
+    const props = {
+      ...baseProps(),
+      markdownCwd: "/home/user/project",
+      skills: [{ name: "report", displayName: "Status report", path: "/skills/report" }],
+    } as Omit<TimelineProps, "timelineEntries">;
+    const timeline = (citationRequest: TimelineProps["citationRequest"]) => (
+      <MessagesTimeline
+        {...props}
+        timelineEntries={[message(text, { role: "assistant" }, "cited")]}
+        citationRequest={citationRequest ?? null}
+        citationHistory={{ _tag: "found" }}
+      />
+    );
+    const warned = vi.spyOn(toastManager, "add");
+    onTestFinished(() => warned.mockRestore());
+    await using screen = await renderElement(timeline(null));
+    for (const [quote, start, end] of [
+      ["Can I delete the frames in ~/upscale-scratch/ngtest on the desktop?", "Can I", "desktop?"],
+      ["Is the limit in src/limits.ts:12 right?", "Is the", "right?"],
+      ["Should main.ts:4 and hosts stay as they are?", "Should", "they are?"],
+      ["Does Forks take this over?", "Does", "this over?"],
+      ["May I run $report on it?", "May I", "on it?"],
+    ] as const) {
+      await screen.rerender(timeline(reveal(quote, quote)));
+      await vi.waitFor(() => {
+        const [range] = CSS.highlights.get("t3-assistant-citation") ?? [];
+        const marked = (range as Range | undefined)?.toString() ?? "";
+        expect(marked.startsWith(start) && marked.endsWith(end), `${quote}: ${marked}`).toBe(true);
+      });
+    }
+    expect(warned).not.toHaveBeenCalled();
+
+    await screen.rerender(
+      timeline({
+        key: "changed",
+        citation: { ...CITATION_REQUEST.citation, text: "Can I delete the other frames?" },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(warned).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "The quoted text has changed" }),
+      ),
+    );
+  });
+
   function CitationFollowTimeline({
     entries,
     routeThreadKey,
@@ -1496,6 +1568,40 @@ describe("MessagesTimeline citations", () => {
       </div>
     );
   }
+
+  it("hands over a passage once it is in view, with room below it for the reply box", async () => {
+    setup();
+    const routeThreadKey = `environment-local:thread-answer-${Math.random().toString(36).slice(2)}`;
+    const entries = Array.from({ length: 12 }, (_, index) =>
+      message(
+        index === 4 ? "the cited answer" : `Answer ${index} `.repeat(60),
+        { role: "assistant" },
+        index === 4 ? "cited" : `answer-${index}`,
+      ),
+    );
+    const revealed: Array<{ text: string; above: number; below: number }> = [];
+    const onRevealed: NonNullable<TimelineProps["citationRequest"]>["onRevealed"] = (anchor) => {
+      const viewport = anchor!.viewport.getBoundingClientRect();
+      const passage = anchor!.range.getBoundingClientRect();
+      revealed.push({
+        text: String(anchor!.range),
+        above: passage.top - viewport.top,
+        below: viewport.bottom - passage.bottom,
+      });
+    };
+    await using screen = await renderElement(
+      <CitationFollowTimeline
+        entries={entries}
+        routeThreadKey={routeThreadKey}
+        citationRequest={{ ...CITATION_REQUEST, onRevealed }}
+      />,
+    );
+    await vi.waitFor(() => expect(revealed).toHaveLength(1));
+    expect(revealed[0]!.text).toBe("the cited answer");
+    expect(revealed[0]!.above).toBeGreaterThanOrEqual(0);
+    expect(revealed[0]!.below).toBeGreaterThan(180);
+    expect(screen.container.contains(document.activeElement)).toBe(false);
+  });
 
   it("shows Scroll to end when opening a remembered scrolled-up thread", async () => {
     setup();
