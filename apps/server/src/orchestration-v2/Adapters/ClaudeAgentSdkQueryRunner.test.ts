@@ -122,6 +122,61 @@ it.effect("forks a session stored under the instance's own CLAUDE_CONFIG_DIR", (
   ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
+it.effect.each([
+  { kind: "keeps the last compaction and what it refers to", rewound: false },
+  { kind: "is the whole active branch when the chat was rewound past it", rewound: true },
+])("a lane's copy $kind", ({ rewound }) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-lane-copy-" });
+    const uuid = (index: number) => `aaaaaaaa-0000-4000-8000-${String(index).padStart(12, "0")}`;
+    const entry = (index: number, parent: number | null, text: string, fields: object = {}) => ({
+      ...sessionEntry(uuid(index), parent === null ? null : uuid(parent), {
+        role: index % 2 === 1 ? "user" : "assistant",
+        content: [{ type: "text", text }],
+      }),
+      type: index % 2 === 1 ? "user" : "assistant",
+      ...fields,
+    });
+    const projectDir = yield* writeClaudeSession(configDir, [
+      entry(1, null, "summarized"),
+      entry(2, 1, "also summarized"),
+      entry(3, 2, "running prompt"),
+      entry(4, 3, "preserved"),
+      { type: "content-replacement", sessionId: FORK_SESSION_ID, replacements: [] },
+      entry(5, null, "boundary", {
+        type: "system",
+        subtype: "compact_boundary",
+        logicalParentUuid: uuid(4),
+        compactMetadata: {
+          trigger: "auto",
+          preservedMessages: { anchorUuid: uuid(7), uuids: [uuid(4)], allUuids: [uuid(4)] },
+        },
+      }),
+      entry(7, 5, "summary", { isCompactSummary: true, summarizedTurnPromptUuids: [uuid(3)] }),
+      entry(8, rewound ? 2 : 7, "after the compaction"),
+    ]);
+    const runner = yield* ClaudeAgentSdkQueryRunner.pipe(Effect.provide(makeTestQueryRunner()));
+    const forked = yield* runner.forkSession({
+      sessionId: FORK_SESSION_ID,
+      options: { upToMessageId: uuid(8) },
+      sinceCompaction: true,
+      environment: { ...process.env, CLAUDE_CONFIG_DIR: configDir },
+      threadId: ThreadId.make("thread-lane-copy"),
+      providerSessionId: ProviderSessionId.make("session-lane-copy"),
+    });
+    const copied = (yield* fileSystem.readFileString(
+      path.join(projectDir, `${forked.sessionId}.jsonl`),
+    ))
+      .split("\n")
+      .flatMap((line) => /"messageUuid":"[^"]*?(\d+)"/.exec(line)?.[1] ?? [])
+      .map(Number);
+    assert.deepEqual(copied, rewound ? [1, 2, 3, 4, 8] : [3, 4, 5, 7, 8]);
+    assert.isString(forked.headMessageId);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
 it.effect("finds a subagent's launch call under the instance's own CLAUDE_CONFIG_DIR", () =>
   Effect.scoped(
     Effect.gen(function* () {
