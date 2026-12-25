@@ -515,6 +515,85 @@ it.effect("two lanes answer a busy agent and collapse into its running turn", ()
   }).pipe(Effect.scoped),
 );
 
+it.effect.each([0, 1])(
+  "a merge counts the %i messages it left out and never T3's note that a helper finished",
+  (leftOut) =>
+    Effect.gen(function* () {
+      const test = yield* setup(true);
+      const lane = test.lane("first");
+      yield* test.send("first");
+      yield* test.turnRunning(lane);
+      const parentRun = (yield* test.projections.getThreadProjection(lane)).runs[0]!;
+      yield* test.orchestrator.dispatch({
+        type: "delegated_task.request",
+        commandId: CommandId.make("delegate"),
+        parentThreadId: lane,
+        parentRunId: parentRun.id,
+        parentNodeId: parentRun.rootNodeId!,
+        task: "second",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        completionWake: "always",
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      yield* test.release("first");
+      yield* test.until(
+        (event) =>
+          event.type === "run.updated" &&
+          event.threadId === lane &&
+          event.payload.status === "completed",
+      );
+      if (leftOut === 1) {
+        const sent = (yield* test.projections.getThreadProjection(lane)).messages.find(
+          (message) => message.id === parentRun.userMessageId,
+        )!;
+        yield* test.eventSink.write({
+          events: [
+            {
+              id: EventId.make("never-shown"),
+              type: "message.updated",
+              threadId: lane,
+              runId: parentRun.id,
+              occurredAt: yield* DateTime.now,
+              payload: { ...sent, id: MessageId.make("message:never-shown"), text: "never shown" },
+            },
+          ],
+        });
+      }
+      yield* test.release("second");
+      yield* test.until(
+        (event) =>
+          event.type === "run.updated" &&
+          event.threadId === lane &&
+          event.payload.delegatedCompletion?.delivery != null,
+      );
+      const delivery = (yield* test.projections.getThreadProjection(lane)).runs[0]!
+        .delegatedCompletion!.delivery!;
+      yield* test.send("wake", {
+        threadId: lane,
+        messageId: delivery.messageId,
+        createdBy: "agent",
+        creationSource: "server",
+        delegatedCompletion: {
+          parentRunId: parentRun.id,
+          generation: delivery.generation,
+          taskIds: delivery.taskIds,
+        },
+      });
+      yield* test.laneWas("first", "collapsed");
+
+      const { messages, runs } = yield* test.projections.getThreadProjection(lane);
+      assert.equal(runs.at(-1)!.userMessageId, delivery.messageId);
+      assert.isDefined(
+        messages.find((message) => message.id === delivery.messageId)?.delegatedCompletion,
+      );
+      const merge = (yield* test.events).find((event) => event.event === "collapse_queued");
+      assert.deepInclude(merge, { throughRunOrdinal: 2, missingMessageCount: leftOut });
+    }).pipe(Effect.scoped),
+);
+
 it.effect("a main chat's step stored late still says when its tool call ended", () =>
   Effect.gen(function* () {
     const test = yield* setup(true);

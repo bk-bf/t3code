@@ -273,7 +273,10 @@ const make = Effect.gen(function* () {
     }
     return {
       missingMessageCount: [
-        ...messages.filter((message) => message.notification === undefined),
+        ...messages.filter(
+          (message) =>
+            message.notification === undefined && message.delegatedCompletion === undefined,
+        ),
         ...posts.filter(isLaneMessage),
       ].filter(({ text }) => text.trim() !== "" && !input.text.includes(text)).length,
       uncopiedMessageCount,
