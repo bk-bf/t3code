@@ -1672,12 +1672,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
       const label =
         written && parseChatThreadLinkHref(written, environmentId) === null ? written : null;
       return environmentId ? (
-        <MarkdownThreadLink
-          environmentId={environmentId}
-          threadRef={threadRef}
-          link={threadLink}
-          label={label}
-        />
+        <span data-written-text={written}>
+          <MarkdownThreadLink
+            environmentId={environmentId}
+            threadRef={threadRef}
+            link={threadLink}
+            label={label}
+          />
+        </span>
       ) : (
         <span>{label ?? gt`Thread`}</span>
       );

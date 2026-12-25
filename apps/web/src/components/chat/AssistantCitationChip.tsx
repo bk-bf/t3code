@@ -85,6 +85,23 @@ function resolveCommentAnchorRect({ source, range, clickedAt }: AssistantCitatio
   return new DOMRect(left, rect.top, right - left, rect.height);
 }
 
+const COMMENT_BOX_GAP = 4;
+const COMMENT_BOX_MARGIN = 8;
+
+function resolveClearAnchorRect(anchor: AssistantCitationSourceAnchor, popup: HTMLElement | null) {
+  const end = resolveCommentAnchorRect(anchor);
+  const text = anchor.range.getBoundingClientRect();
+  const viewport = anchor.viewport.getBoundingClientRect();
+  const windowHeight = anchor.source.ownerDocument.defaultView?.innerHeight ?? viewport.bottom;
+  const floor = Math.min(windowHeight, viewport.bottom);
+  const room = (popup?.offsetHeight ?? 0) + COMMENT_BOX_GAP + COMMENT_BOX_MARGIN;
+  if (text.bottom + room > floor && text.top < floor && text.top - room >= viewport.top) {
+    return new DOMRect(end.left, text.top, end.width, text.height);
+  }
+  const y = Math.max(viewport.top + 1, Math.min(text.bottom, floor - room));
+  return new DOMRect(end.left, y, end.width, 0);
+}
+
 const flat = (text: string) => text.replace(/\s+/g, " ");
 
 export const citationCardClassName =
@@ -290,7 +307,7 @@ export function AssistantCitationChip({
       citation,
       onUnavailable: onSourceUnavailable,
     });
-    if (!sourceAnchor) return stopObserving;
+    if (!sourceAnchor || sourceAnchor.clearOfText) return stopObserving;
     // Base UI hides the popup once its anchor scrolls out of view, leaving focus in an unseen editor.
     const { viewport } = sourceAnchor;
     const checkInView = () => {
@@ -309,10 +326,15 @@ export function AssistantCitationChip({
     ? {
         // Cite can sit in the margin outside the clipped text column. Use the column itself
         // so only its ancestors clip the click point and timeline scrolls still move the popup.
-        contextElement: activeSourceAnchor.clickedAt
-          ? (activeSourceAnchor.source.closest("[data-timeline-root]") ?? activeSourceAnchor.source)
-          : activeSourceAnchor.source,
-        getBoundingClientRect: () => resolveCommentAnchorRect(activeSourceAnchor),
+        contextElement:
+          activeSourceAnchor.clickedAt || activeSourceAnchor.clearOfText
+            ? (activeSourceAnchor.source.closest("[data-timeline-root]") ??
+              activeSourceAnchor.source)
+            : activeSourceAnchor.source,
+        getBoundingClientRect: () =>
+          activeSourceAnchor.clearOfText
+            ? resolveClearAnchorRect(activeSourceAnchor, commentPopupRef.current)
+            : resolveCommentAnchorRect(activeSourceAnchor),
       }
     : undefined;
   const label = assistantCitationLabel(citation);
@@ -340,6 +362,10 @@ export function AssistantCitationChip({
         <Popover
           open={commentEditor.open && !voiceSetupOpen}
           onOpenChange={(open, eventDetails) => {
+            if (activeSourceAnchor?.clearOfText && eventDetails.event.type === "touchmove") {
+              eventDetails.cancel();
+              return;
+            }
             if (!open && !settleDraftOnClose(eventDetails.reason)) {
               eventDetails.cancel();
               return;

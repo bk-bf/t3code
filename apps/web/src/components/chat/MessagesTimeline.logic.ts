@@ -723,6 +723,7 @@ type MessagesTimelineRowContent =
       /** Set when the message above is a steer too, so the label shows once. */
       continuesSteer?: boolean;
       inUnfoldedLane?: boolean;
+      namesLane?: boolean;
     }
   | {
       kind: "lane";
