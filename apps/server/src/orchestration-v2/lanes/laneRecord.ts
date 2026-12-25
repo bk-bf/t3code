@@ -44,6 +44,7 @@ export function changeLane(
 }
 
 export const LANE_PREFIX = "lane:";
+export const LEFT_WORK_PREFIX = "message:lane-left:";
 
 /** Derived, so a resent message finds the lane it already opened. */
 export const laneThreadIdFor = (messageId: MessageId) =>

@@ -50,6 +50,7 @@ import { LANE_EVENTS_FILE } from "./laneEvents.ts";
 import { LaneHub, makeLaneHub } from "./LaneHub.ts";
 import * as LaneReactor from "./LaneReactor.ts";
 import { laneThreadIdFor } from "./laneRecord.ts";
+import { LANE_REFUSAL } from "./laneText.ts";
 import { sumTurnTokens } from "./turnTokens.ts";
 
 const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
@@ -613,6 +614,158 @@ it.effect("a lane that ends after the agent waits for its next message and start
     const turn = (yield* Ref.get(test.captured)).findLast((entry) => entry.threadId === mainId);
     assert.include(turn?.text, "Answer to first");
     assert.isTrue(turn?.text.endsWith("next"));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a lane cannot message its main chat, but may message any other", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    const other = ThreadId.make("thread:lanes-other");
+    yield* test.orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-other"),
+      threadId: other,
+      projectId: ProjectId.make("project:lanes"),
+      title: "Other",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      ...origin,
+    });
+    yield* test.send("first");
+    const lane = test.lane("first");
+    yield* test.turnRunning(lane);
+    const running = (yield* test.main).runs[0]!;
+    const fromLane = { createdBy: "agent", creationSource: "mcp", senderThreadId: lane } as const;
+
+    for (const [text, options] of [
+      ["plain", { deliveryIntent: "auto" }],
+      ["steer", { dispatchMode: { type: "steer_active", targetRunId: running.id } }],
+      ["restart", { dispatchMode: { type: "restart_active", targetRunId: running.id } }],
+    ] as const) {
+      const error = yield* test.send(text, { ...options, ...fromLane }).pipe(Effect.flip);
+      assert.deepInclude(error, { _tag: "OrchestratorDispatchError", cause: LANE_REFUSAL });
+    }
+    const main = yield* test.main;
+    assert.deepEqual(
+      main.runs.map((run) => run.status),
+      ["running"],
+    );
+    assert.deepEqual(
+      main.messages.filter((message) => message.role === "user").map((message) => message.text),
+      ["build", "first"],
+    );
+
+    yield* test.send("launch", {
+      ...fromLane,
+      threadId: other,
+      dispatchMode: { type: "start_immediately" },
+    });
+    yield* test.idle;
+    assert.deepEqual(
+      (yield* test.events)
+        .filter((event) => event.event === "message_to_main")
+        .map((event) => [event.refused, event.laneThreadId, event.mainThreadId]),
+      Array.from({ length: 3 }, () => [true, lane, mainId]),
+    );
+  }).pipe(Effect.scoped),
+);
+
+const LEFT = "Launched the session.\n\nLeft for the main chat: rename `x` in a.ts";
+
+it.effect("a busy agent takes up what a lane left for it, and no turn starts for it", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    test.replies.set("first", LEFT);
+    yield* test.send("first");
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+    const merged = takeAll(() => test.takeContext(mainId)).join("");
+    assert.include(merged, "rename `x` in a.ts");
+    assert.include(merged, "Take it up after your current step");
+    yield* test.endTurn("build");
+    yield* test.idle;
+    assert.equal((yield* test.main).runs.length, 1);
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each(["before", "after"] as const)(
+  "work a lane left starts one turn when the lane ends %s the agent",
+  (laneEnds) =>
+    Effect.gen(function* () {
+      const test = yield* setup(true);
+      test.replies.set("first", LEFT);
+      yield* test.send("first");
+      yield* test.turnRunning(test.lane("first"));
+      if (laneEnds === "after") yield* test.endTurn("build");
+      yield* test.release("first");
+      if (laneEnds === "before") {
+        yield* test.laneWas("first", "collapsed");
+        yield* test.endTurn("build");
+      }
+      yield* test.laneWas("first", "delivered");
+      yield* test.until(
+        (event) =>
+          event.type === "run.updated" &&
+          event.threadId === mainId &&
+          event.payload.ordinal === 2 &&
+          event.payload.status === "completed",
+      );
+      yield* test.idle;
+      const turns = (yield* Ref.get(test.captured)).filter((turn) => turn.threadId === mainId);
+      assert.equal(turns.length, 2);
+      assert.include(turns[1]?.text, "rename `x` in a.ts");
+      assert.equal((yield* test.main).runs.length, 2);
+      assert.deepEqual(
+        (yield* test.events)
+          .filter((event) => event.event === "turn_started")
+          .map((event) => event.trigger),
+        ["user", "lane_left"],
+      );
+    }).pipe(Effect.scoped),
+);
+
+it.effect("work a lane left waits when the user stopped the agent", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    test.replies.set("first", LEFT);
+    yield* test.send("first");
+    yield* test.turnRunning(test.lane("first"));
+    yield* test.orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("stop-main"),
+      threadId: mainId,
+    });
+    yield* test.until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.threadId === mainId &&
+        event.payload.status === "interrupted",
+    );
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+    yield* test.events;
+    assert.equal((yield* test.main).runs.length, 1);
+    yield* test.send("next");
+    yield* test.laneWas("first", "delivered");
+    const turn = (yield* Ref.get(test.captured)).findLast((entry) => entry.threadId === mainId);
+    assert.include(turn?.text, "Take it up after your current step");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a lane that says nothing is left starts no turn", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    test.replies.set("first", "Done.\n\n**Left for the main chat:** nothing.");
+    yield* test.send("first");
+    yield* test.turnRunning(test.lane("first"));
+    yield* test.endTurn("build");
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+    yield* test.events;
+    assert.equal((yield* test.main).runs.length, 1);
   }).pipe(Effect.scoped),
 );
 

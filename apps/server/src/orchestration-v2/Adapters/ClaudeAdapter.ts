@@ -1019,6 +1019,7 @@ async function sendClaudeControlRequest(
   queryRuntime: ClaudeQuery,
   request: {
     readonly subtype:
+      | "interrupt"
       | "mcp_call"
       | "list_permission_rules"
       | "rename_session"
@@ -2327,7 +2328,8 @@ export const makeClaudeQueryRunner = (
           Effect.mapError((cause) => queryRunnerError(cause, "listPermissionRules")),
         ),
         interrupt: Effect.tryPromise({
-          try: () => queryRuntime.interrupt(),
+          try: () =>
+            sendClaudeControlRequest(queryRuntime, { subtype: "interrupt", cancel_queued: true }),
           catch: (cause) => queryRunnerError(cause, "interrupt"),
         }).pipe(
           Effect.tap(() =>
@@ -6891,6 +6893,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           >(),
         );
         const interruptedTurns = yield* Ref.make(new Set<OrchestrationV2ProviderTurn["id"]>());
+        const stoppedTurns = new Set<OrchestrationV2ProviderTurn["id"]>();
         const steeredTurns = yield* Ref.make(new Set<OrchestrationV2ProviderTurn["id"]>());
         const queryContext = yield* Ref.make<ClaudeLiveQueryContext | null>(null);
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.
@@ -11117,6 +11120,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : undefined;
           if (dropped === undefined || lifecycle === null) return;
           context.pendingSteers.delete(lifecycle.uuid);
+          if (stoppedTurns.has(context.providerTurnId)) {
+            yield* emitSteerStatus(context, dropped.messageId, "cancelled");
+          }
           // The follow-up turn sends the same files and notes again.
           if (
             dropped.appContextOffered !== undefined &&
@@ -11181,6 +11187,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           input.context.pendingSteers.clear();
           const currentQuery = yield* Ref.get(queryContext);
           for (const [, { messageId, liveQuery }] of droppedSteers) {
+            if (stoppedTurns.has(input.context.providerTurnId)) continue;
             const exited = liveQuery !== currentQuery || liveQuery.streamEnded;
             if (input.status !== "interrupted" && exited) continue;
             yield* emitSteerStatus(
@@ -11328,7 +11335,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             });
           }
 
-          if (input.status === "interrupted") {
+          if (input.status === "interrupted" && !stoppedTurns.has(input.context.providerTurnId)) {
             for (const [uuid, { text, liveQuery }] of droppedSteers) {
               // Only a CLI proven to echo prompt uuids can leave a steer unconfirmed.
               if (
@@ -11588,6 +11595,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             next.delete(input.context.providerTurnId);
             return next;
           });
+          stoppedTurns.delete(input.context.providerTurnId);
         });
 
         const emitAssistantTextArtifacts = Effect.fnUntraced(function* (input: {
@@ -16495,6 +16503,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               next.add(turnInput.providerTurnId);
               return next;
             });
+            if (turnInput.requestRuntimeRestart === true)
+              stoppedTurns.add(turnInput.providerTurnId);
             if (!(yield* Deferred.isDone(existing.closed))) {
               yield* existing.query.interrupt.pipe(
                 Effect.timeoutOption("10 seconds"),
@@ -16957,9 +16967,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             return undefined;
           const transcript = yield* outline.pipe(Effect.orElseSucceed(() => undefined));
           const cached =
-            transcript === undefined
-              ? undefined
-              : claudeCachedForkPoint(transcript, upToMessageId);
+            transcript === undefined ? undefined : claudeCachedForkPoint(transcript, upToMessageId);
           return cached === undefined
             ? undefined
             : { sessionId: sourceNativeThreadId, upToMessageId: cached };
@@ -18046,11 +18054,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               const upToMessageId =
                 recordedCursor === undefined
                   ? undefined
-                  : ((yield* resolveCopiedCursor(
-                      sourceNativeThreadId,
-                      recordedCursor,
-                      outline,
-                    )) ??
+                  : ((yield* resolveCopiedCursor(sourceNativeThreadId, recordedCursor, outline)) ??
                     recordedCursor);
               // A moved project still has its transcript under the original cwd.
               // Let the SDK find the session by ID within this Claude home.
