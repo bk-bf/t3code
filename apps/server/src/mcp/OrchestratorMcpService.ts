@@ -158,6 +158,7 @@ import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { loadProvidersWithCurrentModels, withNewestClaudeModel } from "../provider/newestClaudeModel.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -351,7 +352,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): OrchestratorMcpScheduledTask {
+function scheduledTaskSummary(
+  task: ScheduledTask,
+  mayRun: boolean,
+  providers: ReadonlyArray<ServerProvider>,
+): OrchestratorMcpScheduledTask {
   return {
     scheduledTaskId: task.id,
     title: task.title,
@@ -362,6 +367,12 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     freshSession: scheduledTaskThreadMode(task) === "fresh_session",
     // A fresh-session or new-thread task always queues; the stored mode returns with `continue`.
     sendMode: scheduledTaskEffectiveSendMode(task),
+    ...(task.threadId === null
+      ? {
+          modelSelection: withNewestClaudeModel(providers, task.modelSelection),
+          workspaceStrategy: { type: task.workspaceStrategy.type },
+        }
+      : {}),
     schedule: task.schedule,
     nextRunAt: task.nextRunAt,
     lastRunStatus:
@@ -622,7 +633,9 @@ export function savedModelOptions(
   model: string,
 ): ReadonlyArray<ProviderOptionSelection> | undefined {
   const saved = [settings.defaultModelSelection, settings.fallbackModelSelection].find(
-    (selection) => selection !== null && selectsModel(selection, provider, model),
+    (selection) =>
+      selection !== null &&
+      selectsModel(withNewestClaudeModel([provider], selection), provider, model),
   );
   const descriptors = advertisedModel(provider, model)?.capabilities?.optionDescriptors;
   return withoutAgentModePicks(
@@ -688,6 +701,39 @@ export const validateModelOptions = (
       )
     : Effect.succeed(normalized);
 };
+
+export const validateModelSelection = Effect.fn("mcp.validateModelSelection")(function* (
+  provider: ServerProvider | undefined,
+  requested: ModelSelection,
+  caller: {
+    readonly runtimeMode: RuntimeMode;
+    readonly heldOptions: ReadonlyArray<ProviderOptionSelection> | undefined;
+    readonly savedIn?: Parameters<typeof savedModelOptions>[0] | undefined;
+  },
+): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
+  yield* refuseAgentModePick({
+    callerRuntimeMode: caller.runtimeMode,
+    picked: requested.options,
+    descriptors: providerOptionDescriptors(provider),
+    held: caller.heldOptions,
+  });
+  if (provider === undefined) return requested;
+  const { model } = withNewestClaudeModel([provider], requested);
+  const optionCatalogModel = modelCatalogSwitchedByOptions(provider, model, requested.options);
+  if (optionCatalogModel === undefined) yield* requireAdvertisedModel(provider, model);
+  const savedOptions =
+    requested.options === undefined && caller.savedIn !== undefined
+      ? savedModelOptions(caller.savedIn, provider, model)
+      : undefined;
+  if (savedOptions !== undefined) return { ...requested, model, options: savedOptions };
+  const options = yield* validateModelOptions(
+    provider,
+    model,
+    requested.options,
+    optionCatalogModel,
+  );
+  return { ...requested, model, ...(options === undefined ? {} : { options }) };
+});
 
 function taskStatusForRun(
   run: Pick<OrchestrationV2Run, "status" | "restartCancelledBackgroundWork"> | undefined,
@@ -2262,11 +2308,14 @@ const make = Effect.gen(function* () {
       );
     }
 
-    const inheritedSelection = input.parent.thread.modelSelection;
+    const inheritedSelection = withNewestClaudeModel(
+      input.providers,
+      input.parent.thread.modelSelection,
+    );
     const requestedModel = input.target?.model;
     const antigravityTarget =
       requestedModel === undefined ? undefined : antigravitySuffixedModel(provider, requestedModel);
-    const model =
+    const chosenModel =
       antigravityTarget?.model ??
       requestedModel ??
       (instanceId === inheritedSelection.instanceId
@@ -2275,12 +2324,13 @@ const make = Effect.gen(function* () {
           ? // A retry only replays its accepted command, so it resolves as before preferences.
             provider.models[0]?.slug
           : yield* instanceDefaultModel(provider));
-    if (model === undefined) {
+    if (chosenModel === undefined) {
       return yield* failure(
         "model_unavailable",
         `Provider ${instanceId} has no model available for inheritance.`,
       );
     }
+    const { model } = withNewestClaudeModel([provider], { instanceId, model: chosenModel });
     const optionCatalogModel =
       requestedModel === undefined
         ? undefined
@@ -2868,8 +2918,8 @@ const make = Effect.gen(function* () {
 
   const scheduledTaskWorkspaceStrategy = Effect.fn(
     "OrchestratorMcpService.scheduledTaskWorkspaceStrategy",
-  )(function* (boundToThread: boolean, projectId: ProjectId) {
-    if (boundToThread) return { type: "root" as const };
+  )(function* (inProjectCheckout: boolean, projectId: ProjectId) {
+    if (inProjectCheckout) return { type: "root" as const };
     const { workspaceRoot } = yield* requireProject(projectId);
     return {
       type: "worktree" as const,
@@ -2925,6 +2975,7 @@ const make = Effect.gen(function* () {
         live &&
           Option.isSome(modes) &&
           modes.value.every((mode) => withinLimits(caller.limits, mode)),
+        yield* loadProviders,
       );
     },
   );
@@ -2971,6 +3022,50 @@ const make = Effect.gen(function* () {
     return task;
   });
 
+  const requireNewThreadPerRun = (
+    threadId: ScheduledTask["threadId"],
+    input: Pick<OrchestratorMcpScheduleTaskInput, "modelSelection" | "workspaceStrategy">,
+  ) =>
+    threadId === null ||
+    (input.modelSelection === undefined && input.workspaceStrategy === undefined)
+      ? Effect.void
+      : Effect.fail(
+          failure(
+            "invalid_request",
+            "A task that posts in a bound thread uses that thread's model and folder. Leave out modelSelection and workspaceStrategy, or pass bindToCurrentThread: false for a new thread per run.",
+          ),
+        );
+
+  const scheduledTaskModel = Effect.fn("OrchestratorMcpService.scheduledTaskModel")(function* (
+    requested: ModelSelection,
+    project: Effect.Success<ReturnType<typeof requireProject>>,
+    caller: Parameters<typeof validateModelSelection>[2],
+  ) {
+    const { instanceId } = requested;
+    const validate = Effect.fnUntraced(function* (providers: ReadonlyArray<ServerProvider>) {
+      const provider = withWorkspaceModels(providers, project.workspaceRoot).find(
+        (candidate) => candidate.instanceId === instanceId,
+      );
+      if (provider === undefined)
+        return yield* failure(
+          "provider_unavailable",
+          `Provider instance ${instanceId} is not registered.`,
+        );
+      const modelSelection = yield* validateModelSelection(provider, requested, caller);
+      const runtimeMode = yield* resolveRuntimeMode(caller.runtimeMode, undefined, {
+        modelSelection,
+        supportedRuntimeModes: provider.supportedRuntimeModes,
+      });
+      return { modelSelection, runtimeMode };
+    });
+    return yield* validate(yield* loadProvidersWithCurrentModels(providerRegistry)).pipe(
+      Effect.catchIf(
+        (error) => error.code === "model_unavailable",
+        () => scanWorkspace(instanceId, project.workspaceRoot).pipe(Effect.flatMap(validate)),
+      ),
+    );
+  });
+
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
@@ -2988,8 +3083,26 @@ const make = Effect.gen(function* () {
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
       }
-      const modelSelection =
-        parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+      yield* requireNewThreadPerRun(
+        bindToCurrentThread && parent !== undefined ? parent.thread.id : null,
+        input,
+      );
+      const { modelSelection, runtimeMode } =
+        input.modelSelection === undefined
+          ? {
+              modelSelection: withNewestClaudeModel(
+                yield* loadProviders,
+                parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project)),
+              ),
+              runtimeMode: limits.runtimeMode,
+            }
+          : yield* scheduledTaskModel(input.modelSelection, project, {
+              runtimeMode: limits.runtimeMode,
+              heldOptions:
+                parent?.thread.modelSelection.instanceId === input.modelSelection.instanceId
+                  ? parent.thread.modelSelection.options
+                  : undefined,
+            });
       const derivedTitle = promptTitle(input.prompt);
       const title =
         firstLineTitle(input.title) ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
@@ -3016,9 +3129,12 @@ const make = Effect.gen(function* () {
           : bindToCurrentThread
             ? "continue"
             : "new_thread",
-        workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
+        workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(
+          bindToCurrentThread || input.workspaceStrategy?.type === "root",
+          projectId,
+        ),
         modelSelection,
-        runtimeMode: limits.runtimeMode,
+        runtimeMode,
         interactionMode: limits.interactionMode,
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
         createdBy: "agent",
@@ -3053,6 +3169,7 @@ const make = Effect.gen(function* () {
       function* (scope, input) {
         const { parent } = yield* loadCaller(scope, []);
         const projectId = input.projectId ?? parent?.thread.projectId;
+        const providers = yield* loadProviders;
         const { tasks } = yield* scheduledTasks
           .list()
           .pipe(
@@ -3068,7 +3185,7 @@ const make = Effect.gen(function* () {
                 (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
             )
             .map((task) => {
-              const summary = scheduledTaskSummary(task, false);
+              const summary = scheduledTaskSummary(task, false, providers);
               if (input.scheduledTaskId !== undefined) return summary;
               const { prompt: _prompt, ...row } = summary;
               return row;
@@ -3110,11 +3227,33 @@ const make = Effect.gen(function* () {
             : input.bindToCurrentThread && parent !== undefined
               ? parent.thread.id
               : null;
-        // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
+        yield* requireNewThreadPerRun(threadId, input);
+        const { modelSelection, runtimeMode } =
+          input.modelSelection === undefined
+            ? existing
+            : yield* scheduledTaskModel(
+                input.modelSelection,
+                yield* requireProject(existing.projectId),
+                {
+                  runtimeMode: existing.runtimeMode,
+                  heldOptions:
+                    existing.modelSelection.instanceId === input.modelSelection.instanceId
+                      ? existing.modelSelection.options
+                      : undefined,
+                },
+              );
+        const workspaceKept =
+          input.workspaceStrategy === undefined
+            ? (threadId === null) === (existing.threadId === null)
+            : input.workspaceStrategy.type === existing.workspaceStrategy.type;
+        // Unasked, reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
         const workspaceStrategy =
-          (threadId === null) === (existing.threadId === null)
+          workspaceKept
             ? existing.workspaceStrategy
-            : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+            : yield* scheduledTaskWorkspaceStrategy(
+                threadId !== null || input.workspaceStrategy?.type === "root",
+                existing.projectId,
+              );
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
@@ -3139,8 +3278,8 @@ const make = Effect.gen(function* () {
           workspaceStrategy,
           // Omitted keeps the stored mode, which may be one only Settings offers.
           ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
-          modelSelection: existing.modelSelection,
-          runtimeMode: existing.runtimeMode,
+          modelSelection,
+          runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
@@ -3152,7 +3291,7 @@ const make = Effect.gen(function* () {
               failure("orchestration_error", `Could not update scheduled task: ${error.message}`),
             ),
           );
-        return scheduledTaskSummary(task, false);
+        return scheduledTaskSummary(task, false, yield* loadProviders);
       },
     ),
     deleteScheduledTask: Effect.fn("OrchestratorMcpService.deleteScheduledTask")(
@@ -3594,7 +3733,7 @@ const make = Effect.gen(function* () {
           "Delegated tasks require an active run owned by this MCP provider session.",
         );
       }
-      const providers = yield* loadProviders;
+      const providers = yield* loadProvidersWithCurrentModels(providerRegistry);
       const key = yield* requestKey(input.clientRequestId);
       const commandId = stableCommandId({
         scope,
@@ -4022,7 +4161,7 @@ const make = Effect.gen(function* () {
           );
         }
         const parentNodeId = parentRun.rootNodeId;
-        const providers = yield* loadProviders;
+        const providers = yield* loadProvidersWithCurrentModels(providerRegistry);
         const cwd = yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
         const created = yield* Effect.forEach(

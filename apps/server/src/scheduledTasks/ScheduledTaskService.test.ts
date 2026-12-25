@@ -12,7 +12,8 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   ScheduledTaskError,
   type ScheduledTaskUpsertInput,
@@ -1846,4 +1847,114 @@ it.effect(
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
+
+const claudeProvider = (newestOpus: string, pastOpus: string): ServerProvider => ({
+  instanceId: claudeInstanceId,
+  driver: ProviderDriverKind.make("claudeAgent"),
+  enabled: true,
+  installed: true,
+  status: "ready",
+  version: null,
+  auth: { status: "authenticated" },
+  checkedAt: "2026-12-25T00:00:00Z",
+  models: [
+    { slug: newestOpus, name: "New", aliases: ["opus"], isCustom: false, capabilities: null },
+    { slug: pastOpus, name: "Past", isCustom: false, capabilities: null },
+  ],
+  slashCommands: [],
+  skills: [],
+});
+
+it.effect("each run starts on the newest model of the stored family, in the project checkout", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const now = "2026-12-25T12:00:00.000Z";
+    const launched = yield* Ref.make<
+      ReadonlyArray<{ readonly model: string; readonly workspace: string }>
+    >([]);
+    const catalog = yield* Ref.make<ReadonlyArray<ServerProvider>>([
+      claudeProvider("claude-opus-5-6", "claude-opus-5-5"),
+    ]);
+    const layer = makeScheduledTaskServiceLayer({
+      sql,
+      providers: Ref.get(catalog),
+      decorateLaunch: (real) => ({
+        ...real,
+        launch: (input) =>
+          Ref.update(launched, (all) => [
+            ...all,
+            {
+              model: input.modelSelection.model,
+              workspace: input.workspaceStrategy?.type ?? "none",
+            },
+          ]).pipe(Effect.as(makeStubLaunchResult(ThreadId.make("thread:newest"), input))),
+      }),
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const id = ScheduledTaskId.make("task:past-opus");
+      yield* insertRow(sql, { id, next: null, enabled: 1, status: "never" }, now);
+      const stored = JSON.stringify({ instanceId: claudeInstanceId, model: "claude-opus-5-5" });
+      yield* sql`UPDATE scheduled_tasks SET model_selection_json = ${stored} WHERE task_id = ${id}`;
+      yield* service.runNow({ id });
+      yield* Ref.set(catalog, [claudeProvider("claude-opus-6", "claude-opus-5-6")]);
+      yield* service.runNow({ id });
+      yield* Ref.set(catalog, []);
+      yield* service.runNow({ id });
+      assert.deepEqual(yield* Ref.get(launched), [
+        { model: "claude-opus-5-6", workspace: "root" },
+        { model: "claude-opus-6", workspace: "root" },
+        { model: "claude-opus-5-5", workspace: "root" },
+      ]);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect.each([
+  { threadMode: "fresh_session", sent: "claude-opus-5-6" },
+  { threadMode: "continue", sent: undefined },
+] as const)("a $threadMode run in a bound thread sends model $sent", ({ threadMode, sent }) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const projectId = ProjectId.make("project:test");
+    const threadId = ThreadId.make("thread:bound-opus");
+    const modelSelection = { instanceId: claudeInstanceId, model: "claude-opus-5-5" };
+    const models = yield* Ref.make<ReadonlyArray<string | undefined>>([]);
+    const layer = makeScheduledTaskServiceLayer({
+      sql,
+      providers: Effect.succeed([claudeProvider("claude-opus-5-6", "claude-opus-5-5")]),
+      decorateThreadManagement: (real) => ({
+        ...real,
+        sendToThread: (input) =>
+          Ref.update(models, (all) => [...all, input.modelSelection?.model]).pipe(
+            Effect.andThen(Effect.die("captured")),
+          ),
+      }),
+    });
+    yield* Effect.gen(function* () {
+      yield* seedThread(threadId, projectId, {
+        providerInstanceId: claudeInstanceId,
+        modelSelection,
+      });
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const { task } = yield* service.upsert({
+        title: "Bound",
+        prompt: "Check progress",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        projectId,
+        threadId,
+        threadMode,
+        workspaceStrategy: { type: "root" },
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
+      yield* service.runNow({ id: task.id });
+      assert.deepEqual(yield* Ref.get(models), [sent]);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
