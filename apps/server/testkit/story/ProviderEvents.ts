@@ -1100,9 +1100,8 @@ export const ProviderEvents = {
               ...(input.atPromptStart === undefined ? {} : { atPromptStart: input.atPromptStart }),
             },
           ],
-          // A repeated status, or a launch notice dropped unread, changes nothing.
-          ...(steer.status === input.status ||
-          (steer.type === "notification" && input.status === "cancelled")
+          // A repeated status, or a message dropped unread, changes nothing.
+          ...(steer.status === input.status || input.status === "cancelled"
             ? {}
             : {
                 ingested: (event: OrchestrationV2DomainEvent) =>
