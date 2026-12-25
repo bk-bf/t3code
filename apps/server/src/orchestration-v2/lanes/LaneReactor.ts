@@ -68,7 +68,11 @@ const isDone = (item: LaneMessage) =>
 const doneAtMs = (item: LaneMessage) => ms(item.completedAt ?? item.updatedAt);
 
 const inTimeOrder = (items: ReadonlyArray<OrchestrationV2TurnItem>) => {
-  const times = items.flatMap((item) => (item.startedAt === null ? [] : [ms(item.startedAt)]));
+  const times = items.flatMap((item) => {
+    if (item.startedAt === null) return [];
+    const wasRead = item.type === "user_message" && item.status === "completed";
+    return [wasRead ? doneAtMs(item) : ms(item.startedAt)];
+  });
   return times.every((time, index) => index === 0 || times[index - 1]! <= time);
 };
 
