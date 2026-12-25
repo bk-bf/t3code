@@ -52,7 +52,8 @@ function turnTrigger(
   const reporter = source !== undefined && "childThreadId" in source ? source.childThreadId : null;
   if (reporter != null && isOwnLane(reporter)) return "lane_report";
   if (source !== undefined || message.delegatedCompletion !== undefined) return "report";
-  if (message.senderThreadId !== undefined && isOwnLane(message.senderThreadId)) return "lane_message";
+  if (message.senderThreadId !== undefined && isOwnLane(message.senderThreadId))
+    return "lane_message";
   if (message.scheduledTaskId !== undefined) return "scheduled";
   if (isSlashCommand(message)) return "command";
   if (message.creationSource === "provider" || message.creationSource === "server")
