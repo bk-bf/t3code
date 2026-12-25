@@ -1608,9 +1608,7 @@ const forkClaudeSessionInWorker = Effect.fn("forkClaudeSessionInWorker")(functio
     ...input,
     method: "forkSession",
     options: { ...input.options, sinceCompaction: input.sinceCompaction === true },
-  }).pipe(
-    Effect.flatMap(decodeClaudeHistoryFork),
-  );
+  }).pipe(Effect.flatMap(decodeClaudeHistoryFork));
 });
 
 const CLAUDE_CAN_USE_TOOL_SHADOWED_WARNING = "CLAUDE_SDK_CAN_USE_TOOL_SHADOWED";
