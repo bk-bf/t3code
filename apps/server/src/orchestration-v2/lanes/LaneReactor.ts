@@ -1,5 +1,6 @@
 import {
   CommandId,
+  isOpenUserTask,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderTurn,
@@ -40,9 +41,9 @@ import {
   makeLaneEventLog,
   SLOW_LANE_STEP_MS,
 } from "./laneEvents.ts";
-import { isRoutedLaneMessage, LANE_PREFIX } from "./laneRecord.ts";
+import { isRoutedLaneMessage, LANE_PREFIX, LEFT_WORK_PREFIX } from "./laneRecord.ts";
 import { LIVE_RUN_STATUSES } from "./LaneRouter.ts";
-import { LANE_MERGE_ITEM_TYPES, laneMergeText } from "./laneText.ts";
+import { LANE_MERGE_ITEM_TYPES, laneMergeText, postAsMessage } from "./laneText.ts";
 import { makeMainChatWatch } from "./mainChatWatch.ts";
 import { LANE_TEXT_CHARS_PER_TOKEN, makeTurnTokenReader } from "./turnTokens.ts";
 
@@ -192,6 +193,7 @@ const make = Effect.gen(function* () {
     items: ReadonlyArray<OrchestrationV2TurnItem>,
   ) {
     const missing = items
+      .map(postAsMessage)
       .filter(isLaneMessage)
       .filter(
         (item) => isDone(item) && !mirrored.has(item.id) && !isRoutedLaneMessage(item.messageId),
@@ -251,7 +253,9 @@ const make = Effect.gen(function* () {
     });
     const ordinals: Array<number> = [];
     let uncopiedMessageCount = 0;
+    const posts = input.items.filter((item) => item.type === "dynamic_tool").map(postAsMessage);
     const done = input.items
+      .map(postAsMessage)
       .filter(isLaneMessage)
       .filter(isDone)
       .toSorted((left, right) => doneAtMs(left) - doneAtMs(right));
@@ -268,17 +272,65 @@ const make = Effect.gen(function* () {
       else ordinals.push(row.ordinal);
     }
     return {
-      missingMessageCount: messages.filter(
-        (message) =>
-          message.notification === undefined &&
-          message.text.trim() !== "" &&
-          !input.text.includes(message.text),
-      ).length,
+      missingMessageCount: [
+        ...messages.filter((message) => message.notification === undefined),
+        ...posts.filter(isLaneMessage),
+      ].filter(({ text }) => text.trim() !== "" && !input.text.includes(text)).length,
       uncopiedMessageCount,
       copiesInOrder: ordinals.every((ordinal, at) => at === 0 || ordinals[at - 1]! < ordinal),
       slowestCopyMs: slowestCopyMs.get(input.laneThreadId) ?? 0,
     };
   });
+
+  /** A main chat that finished before it got to a lane's left work would never start it. */
+  const wakeForLeftWork = Effect.fn("LaneReactor.wakeForLeftWork")(
+    function* (parentThreadId: ThreadId) {
+      const merge = hub.waitingWork(parentThreadId);
+      if (merge === undefined) return;
+      const { thread, runs } = yield* projections.getThreadRecords(parentThreadId, ["runs"], {
+        runStatuses: [...LIVE_RUN_STATUSES],
+        includeLatestExecutedRun: true,
+      });
+      if (
+        thread.deletedAt !== null ||
+        thread.archivedAt !== null ||
+        thread.snoozedUntil != null ||
+        runs.some((run) => LIVE_RUN_STATUSES.has(run.status)) ||
+        latestExecutedRun(runs)?.status !== "completed"
+      )
+        return;
+      const key = `${merge.laneThreadId}:${merge.throughRunOrdinal}`;
+      yield* engine.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`server:lane-left:${key}`),
+        threadId: parentThreadId,
+        messageId: MessageId.make(`${LEFT_WORK_PREFIX}${key}`),
+        text: "You finished before you got to what a lane left for you. Do now what the merged lane names after `Left for the main chat:`.",
+        notification: {
+          source: { kind: "system" },
+          outcome: "updated",
+          summary: "A lane left work for this chat",
+        },
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      });
+    },
+    (effect, parentThreadId) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.sync(() =>
+            hub.record({
+              event: "failed",
+              stage: "wake",
+              mainThreadId: parentThreadId,
+              reason: laneFailureReason(cause),
+            }),
+          ),
+        ),
+      ),
+  );
 
   const queueMerge = Effect.fn("LaneReactor.queueMerge")(function* (
     lane: OrchestrationV2AppThread,
@@ -299,7 +351,10 @@ const make = Effect.gen(function* () {
       turnItemTypes: LANE_MERGE_ITEM_TYPES,
     });
     const items = turnItems.toSorted((left, right) => left.ordinal - right.ordinal);
-    const { text, messageCount } = laneMergeText({ laneThreadId: lane.id, items });
+    yield* mirror(lane.id, parentThreadId, items).pipe(
+      Effect.catchCause(failed(lane.id, "mirror")),
+    );
+    const { text, messageCount, leavesWork } = laneMergeText({ laneThreadId: lane.id, items });
     const now = ms(yield* DateTime.now);
     const last = merged.at(-1)!;
     const finishedAtMs = last.completedAt === null ? now : ms(last.completedAt);
@@ -310,6 +365,7 @@ const make = Effect.gen(function* () {
         throughRunOrdinal,
         text,
         messageCount,
+        leavesWork,
         finishedAtMs,
         queuedAtMs: now,
       })
@@ -332,6 +388,7 @@ const make = Effect.gen(function* () {
       });
       slowestCopyMs.delete(lane.id);
     }
+    yield* wakeForLeftWork(parentThreadId);
   });
 
   const reportEnd = Effect.fn("LaneReactor.reportEnd")(function* (
@@ -556,14 +613,19 @@ const make = Effect.gen(function* () {
       if (!parentOfLane.has(event.threadId)) return;
       switch (event.type) {
         case "turn-item.updated": {
-          const item = event.payload;
-          yield* reportFirstStep(item);
+          const item = postAsMessage(event.payload);
+          yield* reportFirstStep(event.payload);
           if (item.type === "compaction") return yield* reportCompaction(item);
           if (!isLaneMessage(item)) return;
           if (item.type === "assistant_message" && item.runId !== null && item.text.trim() !== "") {
             yield* reportFirstOutput(event.threadId, item.runId);
           }
-          return yield* isDone(item) ? syncLane(event.threadId) : Effect.void;
+          if (!isDone(item)) return;
+          return yield* event.payload.type === "dynamic_tool"
+            ? mirror(event.threadId, parentOfLane.get(event.threadId)!, [item]).pipe(
+                Effect.catchCause(failed(event.threadId, "mirror")),
+              )
+            : syncLane(event.threadId);
         }
         case "thread.deleted":
           parentOfLane.delete(event.threadId);
@@ -596,6 +658,22 @@ const make = Effect.gen(function* () {
         change: { type: "delivered", throughRunOrdinal },
       })
       .pipe(Effect.asVoid, Effect.catchCause(failed(laneThreadId, "deliver")));
+
+  /** Tasks filed while posts were not copied point at a message their chat lacks. */
+  const copyPostsOfOpenTasks = Effect.fn("LaneReactor.copyPostsOfOpenTasks")(function* (
+    parentThreadId: ThreadId,
+  ) {
+    const { userTasks } = yield* projections.getThread(parentThreadId);
+    for (const task of (userTasks ?? []).filter(isOpenUserTask)) {
+      const itemId = TurnItemId.make(task.passage.messageId);
+      const [holder] = yield* sql<{ readonly thread_id: ThreadId }>`
+        SELECT thread_id FROM orchestration_v2_projection_turn_items WHERE turn_item_id = ${itemId}
+      `;
+      if (holder === undefined || parentOfLane.get(holder.thread_id) !== parentThreadId) continue;
+      const post = yield* projections.getTurnItem({ threadId: holder.thread_id, itemId });
+      if (post !== null) yield* mirror(holder.thread_id, parentThreadId, [post]);
+    }
+  });
 
   const start: LaneReactor["Service"]["start"] = Effect.fn("LaneReactor.start")(function* () {
     const record = (event: LaneEvent) =>
@@ -653,7 +731,7 @@ const make = Effect.gen(function* () {
         const mainChats = makeMainChatWatch({
           hub,
           lanesEnabled: enabled,
-          isLane: (threadId) => parentOfLane.has(threadId),
+          laneParent: (threadId) => parentOfLane.get(threadId),
           getRunMessage: projections.getRunMessage,
           turnTokens: makeTurnTokenReader(projections),
         });
@@ -673,6 +751,16 @@ const make = Effect.gen(function* () {
         yield* Effect.forkScoped(
           recordState("alive").pipe(Effect.schedule(Schedule.spaced(ALIVE_INTERVAL))),
         );
+        for (const parentThreadId of new Set(lanes.map((row) => row.parent_id))) {
+          yield* reactions.run(
+            parentThreadId,
+            copyPostsOfOpenTasks(parentThreadId).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("lane posts of open tasks not copied", { parentThreadId, cause }),
+              ),
+            ),
+          );
+        }
         for (const row of lanes) {
           yield* reactions.run(row.parent_id, syncLane(row.lane_id));
         }
@@ -684,9 +772,17 @@ const make = Effect.gen(function* () {
               : null);
           if (event.type === "thread.created" && parentThreadId !== null)
             parentOfLane.set(event.threadId, parentThreadId);
-          return parentThreadId === null
-            ? mainChats.observe(event)
-            : reactions.run(parentThreadId, handle(event));
+          if (parentThreadId === null) {
+            const ended = event.type === "run.updated" && event.payload.status === "completed";
+            return ended && hub.waitingWork(event.threadId) !== undefined
+              ? mainChats
+                  .observe(event)
+                  .pipe(
+                    Effect.andThen(reactions.run(event.threadId, wakeForLeftWork(event.threadId))),
+                  )
+              : mainChats.observe(event);
+          }
+          return reactions.run(parentThreadId, handle(event));
         });
       }).pipe(
         Effect.catchCause((cause) =>

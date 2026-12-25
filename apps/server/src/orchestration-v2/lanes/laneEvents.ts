@@ -30,6 +30,7 @@ export type LaneFailureStage =
   | "mirror"
   | "collapse"
   | "deliver"
+  | "wake"
   | "release"
   | "watch";
 
@@ -58,6 +59,7 @@ export type TurnTrigger =
   | "agent"
   | "lane_message"
   | "lane_report"
+  | "lane_left"
   | "report"
   | "scheduled"
   | "command"
@@ -154,6 +156,8 @@ export type LaneEvent = LaneEventIds &
         /** When the call ended; the event itself comes later while writes are queued. */
         readonly endedAt: string;
       }
+    /** A lane is its main chat's own agent, so it has nothing to tell it. */
+    | { readonly event: "message_to_main"; readonly refused: boolean }
     | { readonly event: "message_waiting"; readonly delivery: "queued" | "steered" }
     | {
         readonly event: "message_settled";
