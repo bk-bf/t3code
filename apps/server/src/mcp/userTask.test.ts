@@ -15,14 +15,17 @@ import {
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
@@ -31,6 +34,7 @@ import {
   makeCapturingCodexAdapter,
 } from "../../testkit/CapturingCodexAdapter.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as LaneReactor from "../orchestration-v2/lanes/LaneReactor.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -65,7 +69,7 @@ const lastLine = (text: string) => text.trim().split("\n").at(-1)!;
 
 const server = Effect.fn("userTaskTest.server")(function* (
   database: string,
-  { restarted = false, lanesEnabled = false } = {},
+  { restarted = false, lanesEnabled = false, mergesLanes = false } = {},
 ) {
   const held = yield* Deferred.make<void>();
   const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
@@ -76,9 +80,16 @@ const server = Effect.fn("userTaskTest.server")(function* (
       lastLine(turn.text).startsWith("work") ? Deferred.await(held) : Effect.void,
   });
   const posts = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterEvent>();
-  const heldTurn = yield* Deferred.make<ProviderAdapter.ProviderAdapterTurnInput>();
-  const postToUser = Effect.fnUntraced(function* (id: string, sentMessage: string) {
-    const turn = yield* Deferred.await(heldTurn);
+  const heldTurns = new Map([
+    [threadId, yield* Deferred.make<ProviderAdapter.ProviderAdapterTurnInput>()],
+    [laneId, yield* Deferred.make<ProviderAdapter.ProviderAdapterTurnInput>()],
+  ]);
+  const postToUser = Effect.fnUntraced(function* (
+    id: string,
+    sentMessage: string,
+    from = threadId,
+  ) {
+    const turn = yield* Deferred.await(heldTurns.get(from)!);
     const now = yield* DateTime.now;
     yield* PubSub.publish(posts, {
       type: "turn_item.updated",
@@ -118,7 +129,7 @@ const server = Effect.fn("userTaskTest.server")(function* (
               .pipe(
                 Effect.tap(() =>
                   lastLine(turn.message.text).startsWith("work")
-                    ? Deferred.succeed(heldTurn, turn)
+                    ? Deferred.succeed(heldTurns.get(turn.threadId)!, turn)
                     : Effect.void,
                 ),
               ),
@@ -149,7 +160,7 @@ const server = Effect.fn("userTaskTest.server")(function* (
         })),
       ),
   } satisfies ProviderAdapter.ProviderAdapter["Service"];
-  const services = yield* McpHttpServer.layerThreadToolkit.pipe(
+  const services = yield* Layer.merge(McpHttpServer.layerThreadToolkit, LaneReactor.layer).pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provideMerge(
       McpToolkitSupport.makeMcpTestBaseLayer({
@@ -170,6 +181,11 @@ const server = Effect.fn("userTaskTest.server")(function* (
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const mcp = yield* McpServer.McpServer;
+    const reactor = yield* LaneReactor.LaneReactor;
+    const reactions = Quiescence.makeController();
+    if (mergesLanes) {
+      yield* reactor.start().pipe(Effect.provideService(Quiescence.Quiescence, reactions.tracker));
+    }
     const ended = (messageId: MessageId, status: "running" | "completed") =>
       orchestrator.streamDomainEventsFrom(0).pipe(
         Stream.filter(
@@ -229,6 +245,46 @@ const server = Effect.fn("userTaskTest.server")(function* (
       send,
       call,
       postToUser,
+      openLane: Effect.gen(function* () {
+        yield* orchestrator.dispatch({
+          type: "thread.fork",
+          commandId: CommandId.make("fork"),
+          sourceThreadId: threadId,
+          targetThreadId: laneId,
+          sourcePoint: { type: "latest_stable" },
+          sideChat: true,
+          lane: true,
+          title: "Lane",
+          ...origin,
+        });
+        const messageId = yield* send("work in the lane", { threadId: laneId });
+        yield* ended(messageId, "running");
+        return messageId;
+      }),
+      laneCollapsed: orchestrator.streamDomainEventsFrom(0).pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "thread.metadata-updated" &&
+            event.threadId === laneId &&
+            event.payload.lineage.lane?.status === "collapsed",
+        ),
+        Stream.runHead,
+        Effect.andThen(reactions.awaitIdle),
+      ),
+      inMainChat: (messageId: string) =>
+        orchestrator.streamDomainEventsFrom(0).pipe(
+          Stream.filterMap((event) =>
+            event.type === "turn-item.updated" &&
+            event.threadId === threadId &&
+            event.payload.type === "assistant_message" &&
+            event.payload.messageId === messageId
+              ? Result.succeed(event.payload)
+              : Result.failVoid,
+          ),
+          Stream.runHead,
+          Effect.timeout("20 seconds"),
+          Effect.map(Option.getOrThrow),
+        ),
       ask: (text: string) =>
         send(text).pipe(Effect.flatMap((messageId) => ended(messageId, "completed"))),
       startWork: send("work").pipe(Effect.flatMap((messageId) => ended(messageId, "running"))),
@@ -467,19 +523,7 @@ it.live("a lane's task waits on the main chat, and an answer in the lane closes 
     yield* test.start;
     yield* test.ask("explain");
     yield* test.startWork;
-    yield* test.dispatch({
-      type: "thread.fork",
-      commandId: CommandId.make("fork"),
-      sourceThreadId: threadId,
-      targetThreadId: laneId,
-      sourcePoint: { type: "latest_stable" },
-      sideChat: true,
-      lane: true,
-      title: "Lane",
-      ...origin,
-    });
-    const inLane = yield* test.send("work in the lane", { threadId: laneId });
-    yield* test.ended(inLane, "running");
+    yield* test.openLane;
     const added = yield* test.call(
       { action: "add", title: "Delete?", quote: "Should the old cache go?" },
       laneId,
@@ -489,6 +533,75 @@ it.live("a lane's task waits on the main chat, and an answer in the lane closes 
     assert.strictEqual(task?.id, added.value.taskId);
     yield* test.send(citing(task!, "yes"), { threadId: laneId });
     assert.strictEqual(yield* test.waiting, 0);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a task on what a lane posted opens in the main chat, which holds the post once", () =>
+  Effect.gen(function* () {
+    const test = yield* server(yield* database, { lanesEnabled: true, mergesLanes: true });
+    yield* test.start;
+    yield* test.ask("hello");
+    yield* test.startWork;
+    const inLane = yield* test.openLane;
+    yield* test.postToUser("turn-item:lane-post", explanation, laneId);
+    const add = (quote: string, caller: ThreadId) =>
+      test.call({ action: "add", title: "Delete?", quote }, caller);
+    const added = yield* add("Should the old cache go?", laneId);
+    assert.isFalse(added.failed, added.text);
+
+    const [task] = yield* test.tasks;
+    const copy = yield* test.inMainChat(task!.passage.messageId);
+    assert.strictEqual(copy.text, explanation);
+    assert.deepEqual(copy.lane, { threadId: laneId });
+    for (const [quote, caller] of [
+      ["The new one keeps a week.", laneId],
+      ["Unrelated closing words.", threadId],
+    ] as const) {
+      const again = yield* add(quote, caller);
+      assert.isFalse(again.failed, again.text);
+    }
+
+    yield* test.release;
+    yield* test.ended(inLane, "completed");
+    yield* test.ended(MessageId.make("message:work"), "completed");
+    yield* test.laneCollapsed;
+    yield* test.ask("next");
+    const told = (yield* test.turns).at(-1)!.text;
+    assert.strictEqual(told.split(explanation).length - 1, 1);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a task filed before posts were copied opens after a restart", () =>
+  Effect.gen(function* () {
+    const path = yield* database;
+    yield* Effect.gen(function* () {
+      const test = yield* server(path, { lanesEnabled: true });
+      yield* test.start;
+      yield* test.ask("hello");
+      yield* test.startWork;
+      const inLane = yield* test.openLane;
+      yield* test.postToUser("turn-item:lane-post", explanation, laneId);
+      const added = yield* test.call(
+        { action: "add", title: "Delete?", quote: "Should the old cache go?" },
+        laneId,
+      );
+      assert.isFalse(added.failed, added.text);
+      yield* test.release;
+      yield* test.ended(inLane, "completed");
+      yield* test.ended(MessageId.make("message:work"), "completed");
+      for (const type of ["collapse", "delivered"] as const) {
+        yield* test.dispatch({
+          type: "thread.lane.update",
+          commandId: CommandId.make(type),
+          threadId: laneId,
+          change: { type, throughRunOrdinal: 1 },
+        });
+      }
+    }).pipe(Effect.scoped);
+
+    const test = yield* server(path, { restarted: true, lanesEnabled: true, mergesLanes: true });
+    const [task] = yield* test.tasks;
+    assert.strictEqual((yield* test.inMainChat(task!.passage.messageId)).text, explanation);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -502,20 +615,7 @@ it.live.each(["main", "lane"] as const)(
       yield* test.startWork;
       yield* test.call({ action: "add", title: "Delete?", quote: "Should the old cache go?" });
       const thread = where === "lane" ? laneId : threadId;
-      if (where === "lane") {
-        yield* test.dispatch({
-          type: "thread.fork",
-          commandId: CommandId.make("fork"),
-          sourceThreadId: threadId,
-          targetThreadId: laneId,
-          sourcePoint: { type: "latest_stable" },
-          sideChat: true,
-          lane: true,
-          title: "Lane",
-          ...origin,
-        });
-        yield* test.ended(yield* test.send("work in the lane", { threadId: laneId }), "running");
-      }
+      if (where === "lane") yield* test.openLane;
       const answerId = yield* test.steer(citing((yield* test.tasks)[0]!, "yes"), thread);
       yield* test.tasksWaiting(0);
       assert.strictEqual(yield* test.waiting, 0);

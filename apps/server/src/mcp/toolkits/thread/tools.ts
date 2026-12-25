@@ -100,7 +100,7 @@ const ThreadGroupTool = Tool.make("t3_thread_group", {
 
 const LaneOpenTool = Tool.make("t3_lane_open", {
   description:
-    "Open a lane: a side chat of this thread with your memory that works on `message` while you carry on. It must not edit files. When it ends, all of it joins your memory at your next step or turn; it starts no turn. To wait for it, use `t3_thread_wait` with the returned `threadId`.",
+    "Open a lane: a side chat of this thread with your memory that works on `message` while you carry on. It does the work itself, file changes included, in its own worktree while you use the checkout. When it ends, all of it joins your memory at your next step or turn; it starts a turn only for work it had to leave to you. To wait for it, use `t3_thread_wait` with the returned `threadId`.",
   parameters: Schema.Struct({
     message: TrimmedNonEmptyString,
     title: Schema.optional(TrimmedNonEmptyString),

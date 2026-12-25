@@ -115,6 +115,7 @@ import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullR
 import { outputRequestProblem } from "./runOutput.ts";
 import { LaneHub } from "./lanes/LaneHub.ts";
 import { changeLane } from "./lanes/laneRecord.ts";
+import { LANE_REFUSAL } from "./lanes/laneText.ts";
 import {
   laneParentRow,
   LIVE_RUN_STATUSES,
@@ -19859,6 +19860,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* dispatchUnrouted(collapse ?? command);
     }
     if (command.type !== "message.dispatch") return yield* dispatchUnrouted(command);
+    if (yield* laneRouter.refusesOwnLane(command).pipe(mapDispatchError(command))) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: LANE_REFUSAL,
+      });
+    }
     const answer = yield* answeredUserTasks(command);
     const message =
       answer === undefined
