@@ -4336,40 +4336,40 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
   it.effect.each([true, false])(
     "[t3code-server#32] a user's Stop leaves the unread steer to the queue (confirmed: %s)",
     (confirmed) =>
-    Effect.gen(function* () {
-      const h = yield* makeClaudeHarness({
-        query: {
-          onInterrupt: (claude) =>
-            confirmed
-              ? claude.emitAndWait(F.commandLifecycle(claude.promptUuid(1), "cancelled"))
-              : Effect.void,
-        },
-      });
-      const turn = yield* h.startTurn("Run the slow build.");
-      yield* h.claude.emitAndWait(
-        F.assistantText("Building.", { userMessageUuids: [h.claude.promptUuid(0)] }),
-      );
-      const steered = h.harness.eventsOf("steer.updated").length;
-      yield* h.steerTurn(turn, "Also run the tests.");
-      yield* h.runtime.interruptTurn({
-        providerThread: h.providerThread,
-        providerTurnId: h.lastProviderTurn().id,
-        requestRuntimeRestart: true,
-      });
-      assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
-      assert.isFalse(
-        h.harness
-          .events()
-          .some((e) => e.type === "turn_item.updated" && e.turnItem.type === "system_notice"),
-      );
-      assert.deepEqual(
-        h.harness
-          .eventsOf("steer.updated")
-          .slice(steered)
-          .map((e) => e.status),
-        confirmed ? ["pending", "cancelled"] : ["pending"],
-      );
-    }).pipe(Effect.provide(layerAdapterTest)),
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness({
+          query: {
+            onInterrupt: (claude) =>
+              confirmed
+                ? claude.emitAndWait(F.commandLifecycle(claude.promptUuid(1), "cancelled"))
+                : Effect.void,
+          },
+        });
+        const turn = yield* h.startTurn("Run the slow build.");
+        yield* h.claude.emitAndWait(
+          F.assistantText("Building.", { userMessageUuids: [h.claude.promptUuid(0)] }),
+        );
+        const steered = h.harness.eventsOf("steer.updated").length;
+        yield* h.steerTurn(turn, "Also run the tests.");
+        yield* h.runtime.interruptTurn({
+          providerThread: h.providerThread,
+          providerTurnId: h.lastProviderTurn().id,
+          requestRuntimeRestart: true,
+        });
+        assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
+        assert.isFalse(
+          h.harness
+            .events()
+            .some((e) => e.type === "turn_item.updated" && e.turnItem.type === "system_notice"),
+        );
+        assert.deepEqual(
+          h.harness
+            .eventsOf("steer.updated")
+            .slice(steered)
+            .map((e) => e.status),
+          confirmed ? ["pending", "cancelled"] : ["pending"],
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   // regression: #23948 steers stay pending until command_lifecycle: started and keep the turn open

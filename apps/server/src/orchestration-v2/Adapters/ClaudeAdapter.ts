@@ -16499,7 +16499,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               next.add(turnInput.providerTurnId);
               return next;
             });
-            if (turnInput.requestRuntimeRestart === true) stoppedTurns.add(turnInput.providerTurnId);
+            if (turnInput.requestRuntimeRestart === true)
+              stoppedTurns.add(turnInput.providerTurnId);
             if (!(yield* Deferred.isDone(existing.closed))) {
               yield* existing.query.interrupt.pipe(
                 Effect.timeoutOption("10 seconds"),
@@ -16962,9 +16963,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             return undefined;
           const transcript = yield* outline.pipe(Effect.orElseSucceed(() => undefined));
           const cached =
-            transcript === undefined
-              ? undefined
-              : claudeCachedForkPoint(transcript, upToMessageId);
+            transcript === undefined ? undefined : claudeCachedForkPoint(transcript, upToMessageId);
           return cached === undefined
             ? undefined
             : { sessionId: sourceNativeThreadId, upToMessageId: cached };
@@ -18051,11 +18050,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               const upToMessageId =
                 recordedCursor === undefined
                   ? undefined
-                  : ((yield* resolveCopiedCursor(
-                      sourceNativeThreadId,
-                      recordedCursor,
-                      outline,
-                    )) ??
+                  : ((yield* resolveCopiedCursor(sourceNativeThreadId, recordedCursor, outline)) ??
                     recordedCursor);
               // A moved project still has its transcript under the original cwd.
               // Let the SDK find the session by ID within this Claude home.
