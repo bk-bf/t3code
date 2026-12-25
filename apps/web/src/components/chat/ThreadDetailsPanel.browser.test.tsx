@@ -17,6 +17,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import type { ComponentProps } from "react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -321,6 +322,7 @@ function Panel({
   onMachines = false,
   withScripts = false,
   userTasks = [],
+  parentUserTasks = null,
   onAnswerUserTask,
 }: {
   fixture: ReturnType<typeof setup>;
@@ -334,6 +336,7 @@ function Panel({
   onMachines?: boolean;
   withScripts?: boolean;
   userTasks?: ReadonlyArray<UserTask>;
+  parentUserTasks?: ComponentProps<typeof ThreadDetailsPanel>["parentUserTasks"];
   onAnswerUserTask?: (passage: AssistantCitation, activation: string) => void;
 }) {
   const noop = () => {};
@@ -401,6 +404,7 @@ function Panel({
                 } as never)
           }
           userTasks={userTasks}
+          parentUserTasks={parentUserTasks}
           onAnswerUserTask={onAnswerUserTask}
         />
       </ChatCanvasContext>
@@ -536,6 +540,29 @@ it("lists what waits for the user above everything else, and opens the passage o
   await expect
     .poll(() => assistantCitationFromLocation(screen.router!.state.location.href))
     .toMatchObject({ ...threadRef, messageId: "message-b", text: "Why Keep the old save?" });
+});
+
+it("lists the parent's tasks in a helper chat, and opens them in the parent", async () => {
+  using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+  const parentRef = { ...threadRef, threadId: ThreadId.make("parent") };
+  await using screen = await render(
+    <Panel
+      fixture={fixture}
+      parentUserTasks={{
+        threadRef: parentRef,
+        title: "Logo scenes",
+        tasks: [userTask("a", "Pick the title?")],
+      }}
+      onAnswerUserTask={() => {}}
+    />,
+  );
+  await expect
+    .element(page.getByRole("heading", { name: "Waiting for you · Logo scenes" }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Pick the title?", exact: true }).click();
+  await expect
+    .poll(() => assistantCitationFromLocation(screen.router!.state.location.href))
+    .toMatchObject({ ...parentRef, messageId: "message-a" });
 });
 
 it("hands the passage of a task to the composer, and only to someone who may answer", async () => {

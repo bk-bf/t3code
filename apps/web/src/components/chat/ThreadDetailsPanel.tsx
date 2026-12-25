@@ -5,6 +5,7 @@ import type {
   ProjectScript,
   ResolvedKeybindingsConfig,
   ThreadId,
+  ScopedThreadRef,
   UserTask,
 } from "@t3tools/contracts";
 
@@ -107,6 +108,12 @@ interface ThreadDetailsPanelProps extends Pick<
   usage: ThreadDetailsUsageInput;
   taskList: TaskListPlan | null;
   userTasks: ReadonlyArray<UserTask>;
+  /** What the parent of a helper chat waits for, since the sidebar counts it on the parent's row. */
+  parentUserTasks: {
+    readonly threadRef: ScopedThreadRef;
+    readonly title: string | null;
+    readonly tasks: ReadonlyArray<UserTask>;
+  } | null;
   onAnswerUserTask: ComponentProps<typeof ThreadDetailsUserTasks>["onAnswer"];
 }
 
@@ -370,6 +377,15 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 tasks={props.userTasks}
                 onAnswer={props.onAnswerUserTask}
               />
+              {props.parentUserTasks ? (
+                <ThreadDetailsUserTasks
+                  key={`parent:${props.parentUserTasks.threadRef.threadId}`}
+                  threadRef={props.parentUserTasks.threadRef}
+                  parentTitle={props.parentUserTasks.title}
+                  tasks={props.parentUserTasks.tasks}
+                  onAnswer={props.onAnswerUserTask}
+                />
+              ) : null}
             </div>
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
