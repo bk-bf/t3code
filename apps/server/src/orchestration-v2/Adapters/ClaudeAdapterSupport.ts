@@ -274,6 +274,7 @@ export class ClaudeSettingsLaunchArgError extends Schema.TaggedError<ClaudeSetti
 export interface ClaudeAgentSdkSessionForkInput {
   readonly sessionId: string;
   readonly options: ForkSessionOptions;
+  readonly sinceCompaction?: boolean;
   readonly environment: NodeJS.ProcessEnv;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];

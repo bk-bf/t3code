@@ -1557,7 +1557,7 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
   readonly method: "forkSession" | "getSessionMessages" | "getSubagentMessages";
   readonly sessionId: string;
   readonly options?:
-    | ForkSessionOptions
+    | (ForkSessionOptions & { readonly sinceCompaction?: boolean })
     | (GetSubagentMessagesOptions & { readonly agentId: string });
   readonly environment: NodeJS.ProcessEnv;
 }) {
@@ -1603,7 +1603,11 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
 const forkClaudeSessionInWorker = Effect.fn("forkClaudeSessionInWorker")(function* (
   input: ClaudeAgentSdkSessionForkInput,
 ) {
-  return yield* runClaudeWorker({ ...input, method: "forkSession" }).pipe(
+  return yield* runClaudeWorker({
+    ...input,
+    method: "forkSession",
+    options: { ...input.options, sinceCompaction: input.sinceCompaction === true },
+  }).pipe(
     Effect.flatMap(decodeClaudeHistoryFork),
   );
 });
@@ -18074,6 +18078,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               const forked = yield* queryRunner.forkSession({
                 sessionId,
                 options: forkOptions,
+                sinceCompaction: forkInput.lane !== undefined,
                 environment: adapterOptions.environment,
                 threadId: forkInput.targetThreadId,
                 providerSessionId: input.providerSessionId,
