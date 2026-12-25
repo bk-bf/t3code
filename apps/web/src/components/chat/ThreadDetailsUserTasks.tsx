@@ -40,10 +40,13 @@ const citationOf = (threadRef: ScopedThreadRef, task: UserTask): AssistantCitati
 /** What the agent waits for the user on. Each row leads to the passage that explains it. */
 export function ThreadDetailsUserTasks({
   threadRef,
+  parentTitle,
   tasks,
   onAnswer,
 }: {
   readonly threadRef: ScopedThreadRef;
+  /** Set when the tasks belong to the parent of the open chat. */
+  readonly parentTitle?: string | null;
   readonly tasks: ReadonlyArray<UserTask>;
   /** Opens the reply box at the passage. Undefined while this client may not write to the thread. */
   readonly onAnswer: ((passage: AssistantCitation, activation: string) => void) | undefined;
@@ -100,8 +103,8 @@ export function ThreadDetailsUserTasks({
 
   return (
     <ThreadDetailsSection
-      headingId="thread-details-user-tasks-heading"
-      title={gt`Waiting for you`}
+      headingId={`thread-details-user-tasks-heading-${threadRef.threadId}`}
+      title={[gt`Waiting for you`, parentTitle].filter(Boolean).join(" · ")}
       actions={
         undoId === null ? undefined : (
           <Button
