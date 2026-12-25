@@ -6887,6 +6887,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           >(),
         );
         const interruptedTurns = yield* Ref.make(new Set<OrchestrationV2ProviderTurn["id"]>());
+        const stoppedTurns = new Set<OrchestrationV2ProviderTurn["id"]>();
         const steeredTurns = yield* Ref.make(new Set<OrchestrationV2ProviderTurn["id"]>());
         const queryContext = yield* Ref.make<ClaudeLiveQueryContext | null>(null);
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.
@@ -11324,7 +11325,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             });
           }
 
-          if (input.status === "interrupted") {
+          if (input.status === "interrupted" && !stoppedTurns.has(input.context.providerTurnId)) {
             for (const [uuid, { text, liveQuery }] of droppedSteers) {
               // Only a CLI proven to echo prompt uuids can leave a steer unconfirmed.
               if (
@@ -11584,6 +11585,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             next.delete(input.context.providerTurnId);
             return next;
           });
+          stoppedTurns.delete(input.context.providerTurnId);
         });
 
         const emitAssistantTextArtifacts = Effect.fnUntraced(function* (input: {
@@ -16491,6 +16493,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               next.add(turnInput.providerTurnId);
               return next;
             });
+            if (turnInput.requestRuntimeRestart === true) stoppedTurns.add(turnInput.providerTurnId);
             if (!(yield* Deferred.isDone(existing.closed))) {
               yield* existing.query.interrupt.pipe(
                 Effect.timeoutOption("10 seconds"),

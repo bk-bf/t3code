@@ -4333,6 +4333,28 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("[t3code-server#32] a user's Stop leaves the unread steer to the queue", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const turn = yield* h.startTurn("Run the slow build.");
+      yield* h.claude.emitAndWait(
+        F.assistantText("Building.", { userMessageUuids: [h.claude.promptUuid(0)] }),
+      );
+      yield* h.steerTurn(turn, "Also run the tests.");
+      yield* h.runtime.interruptTurn({
+        providerThread: h.providerThread,
+        providerTurnId: h.lastProviderTurn().id,
+        requestRuntimeRestart: true,
+      });
+      assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
+      assert.isFalse(
+        h.harness
+          .events()
+          .some((e) => e.type === "turn_item.updated" && e.turnItem.type === "system_notice"),
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #23948 steers stay pending until command_lifecycle: started and keep the turn open
   it.effect("keeps a steer pending until Claude starts it", () =>
     Effect.gen(function* () {
