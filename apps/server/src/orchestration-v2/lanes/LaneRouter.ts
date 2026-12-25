@@ -203,11 +203,7 @@ export const makeLaneRouter = <E, E2, E3, E4>(deps: {
         thread.lineage.sideChat === true
       )
         return undefined;
-      if (command.senderThreadId !== undefined) {
-        const sender = yield* projections.findThread(command.senderThreadId);
-        if (command.senderThreadId === command.threadId || isLaneOf(sender?.lineage, thread.id))
-          return undefined;
-      }
+      if (command.senderThreadId === command.threadId) return undefined;
       const run = yield* occupiedRun(command.threadId);
       if (run === undefined) return undefined;
 
@@ -322,6 +318,28 @@ export const makeLaneRouter = <E, E2, E3, E4>(deps: {
     };
   });
 
+  const refusesOwnLane = Effect.fn("LaneRouter.refusesOwnLane")(function* (
+    command: MessageCommand,
+  ) {
+    if (
+      command.senderThreadId === undefined ||
+      command.createdBy !== "agent" ||
+      command.creationSource === "server" ||
+      command.creationSource === "provider"
+    )
+      return false;
+    const sender = yield* projections.findThread(command.senderThreadId);
+    if (!isLaneOf(sender?.lineage, command.threadId)) return false;
+    hub.record({
+      event: "message_to_main",
+      refused: true,
+      laneThreadId: command.senderThreadId,
+      mainThreadId: command.threadId,
+      messageId: command.messageId,
+    });
+    return true;
+  });
+
   const recordFailed =
     (command: MessageCommand, laneThreadId: ThreadId, mainRunId?: RunId) => (cause: unknown) =>
       Effect.sync(() =>
@@ -336,7 +354,7 @@ export const makeLaneRouter = <E, E2, E3, E4>(deps: {
         }),
       );
 
-  return { considers, route, collapseInstead, recordFailed };
+  return { considers, route, refusesOwnLane, collapseInstead, recordFailed };
 };
 
 export const LIVE_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([

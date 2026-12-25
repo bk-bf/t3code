@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 
 import { laneFailureReason, TOOL_ITEM_TYPES, type TurnTrigger } from "./laneEvents.ts";
 import type { makeLaneHub } from "./LaneHub.ts";
+import { LEFT_WORK_PREFIX } from "./laneRecord.ts";
 import type { TurnTokens } from "./turnTokens.ts";
 
 interface Waiting {
@@ -37,7 +38,7 @@ const ENDED: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
 function turnTrigger(
   run: OrchestrationV2Run,
   message: OrchestrationV2ConversationMessage | undefined,
-  isLane: (threadId: ThreadId) => boolean,
+  isOwnLane: (threadId: ThreadId) => boolean,
 ): TurnTrigger {
   if (
     run.restartContinuationOfRunId !== undefined ||
@@ -46,11 +47,12 @@ function turnTrigger(
   )
     return "continuation";
   if (message === undefined) return "none";
+  if (message.id.startsWith(LEFT_WORK_PREFIX)) return "lane_left";
   const source = message.notification?.source;
   const reporter = source !== undefined && "childThreadId" in source ? source.childThreadId : null;
-  if (reporter != null && isLane(reporter)) return "lane_report";
+  if (reporter != null && isOwnLane(reporter)) return "lane_report";
   if (source !== undefined || message.delegatedCompletion !== undefined) return "report";
-  if (message.senderThreadId !== undefined && isLane(message.senderThreadId)) return "lane_message";
+  if (message.senderThreadId !== undefined && isOwnLane(message.senderThreadId)) return "lane_message";
   if (message.scheduledTaskId !== undefined) return "scheduled";
   if (isSlashCommand(message)) return "command";
   if (message.creationSource === "provider" || message.creationSource === "server")
@@ -62,7 +64,7 @@ function turnTrigger(
 export function makeMainChatWatch<E>(deps: {
   readonly hub: ReturnType<typeof makeLaneHub>;
   readonly lanesEnabled: Effect.Effect<boolean>;
-  readonly isLane: (threadId: ThreadId) => boolean;
+  readonly laneParent: (threadId: ThreadId) => ThreadId | undefined;
   readonly getRunMessage: (
     threadId: ThreadId,
     runId: RunId,
@@ -145,7 +147,11 @@ export function makeMainChatWatch<E>(deps: {
           messageId: run.userMessageId,
           provider: run.modelSelection.instanceId,
           model: run.modelSelection.model,
-          trigger: turnTrigger(run, message, deps.isLane),
+          trigger: turnTrigger(
+            run,
+            message,
+            (threadId) => deps.laneParent(threadId) === run.threadId,
+          ),
           requestToStartMs: Math.max(0, atMs - DateTime.toEpochMillis(run.requestedAt)),
         });
       }
@@ -196,6 +202,20 @@ export function makeMainChatWatch<E>(deps: {
   };
 
   const observeMessage = Effect.fnUntraced(function* (message: OrchestrationV2ConversationMessage) {
+    if (
+      message.senderThreadId !== undefined &&
+      message.createdBy === "agent" &&
+      message.creationSource !== "server" &&
+      message.creationSource !== "provider" &&
+      deps.laneParent(message.senderThreadId) === message.threadId
+    )
+      hub.record({
+        event: "message_to_main",
+        refused: false,
+        laneThreadId: message.senderThreadId,
+        mainThreadId: message.threadId,
+        messageId: message.id,
+      });
     const busy = running.get(message.threadId);
     if (
       message.role !== "user" ||
