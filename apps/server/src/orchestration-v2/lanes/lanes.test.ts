@@ -594,6 +594,76 @@ it.effect.each([0, 1])(
     }).pipe(Effect.scoped),
 );
 
+it.effect.each([
+  [11, true],
+  [9, false],
+] as const)(
+  "a message sent before a command started and read at minute %i is in time order: %s",
+  ([readMinute, inTimeOrder]) =>
+    Effect.gen(function* () {
+      const test = yield* setup(true);
+      const lane = test.lane("first");
+      yield* test.send("first");
+      yield* test.turnRunning(lane);
+      const run = (yield* test.projections.getThreadProjection(lane)).runs[0]!;
+      const now = yield* DateTime.now;
+      const at = (minutes: number) => DateTime.add(now, { minutes });
+      const shared = {
+        threadId: lane,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        providerThreadId: run.providerThreadId,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        status: "completed",
+        title: null,
+      } as const;
+      const items: ReadonlyArray<OrchestrationV2TurnItem> = [
+        {
+          ...shared,
+          id: TurnItemId.make("command"),
+          ordinal: 1_000,
+          startedAt: at(10),
+          completedAt: at(11),
+          updatedAt: at(11),
+          type: "command_execution",
+          input: "pwd",
+        },
+        {
+          ...shared,
+          id: TurnItemId.make("steered"),
+          ordinal: 1_001,
+          startedAt: at(8),
+          completedAt: at(readMinute),
+          updatedAt: at(readMinute),
+          type: "user_message",
+          messageId: MessageId.make("message:steered"),
+          inputIntent: "steer",
+          text: "steered",
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "mcp",
+        },
+      ];
+      yield* test.eventSink.write({
+        events: items.map((payload) => ({
+          id: EventId.make(payload.id),
+          type: "turn-item.updated" as const,
+          threadId: lane,
+          runId: run.id,
+          occurredAt: now,
+          payload,
+        })),
+      });
+      yield* TestClock.adjust("20 minutes");
+      yield* test.release("first");
+      yield* test.laneWas("first", "collapsed");
+      const merge = (yield* test.events).find((event) => event.event === "collapse_queued");
+      assert.deepInclude(merge, { inTimeOrder });
+    }).pipe(Effect.scoped),
+);
+
 it.effect("a main chat's step stored late still says when its tool call ended", () =>
   Effect.gen(function* () {
     const test = yield* setup(true);
