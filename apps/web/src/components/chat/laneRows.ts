@@ -6,16 +6,22 @@ import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 export const laneOfRow = (row: MessagesTimelineRow | undefined): ThreadId | undefined =>
   row?.kind === "message" ? row.projectedItem?.item.lane?.threadId : undefined;
 
-const unfoldedRows = new WeakMap<MessagesTimelineRow, MessagesTimelineRow>();
+type MessageRow = Extract<MessagesTimelineRow, { kind: "message" }>;
 
-function unfoldedRow(row: MessagesTimelineRow): MessagesTimelineRow {
-  if (row.kind !== "message") return row;
-  const known = unfoldedRows.get(row);
-  if (known !== undefined) return known;
-  const unfolded = { ...row, inUnfoldedLane: true };
-  unfoldedRows.set(row, unfolded);
-  return unfolded;
+function markRowOnce(mark: Partial<MessageRow>) {
+  const markedRows = new WeakMap<MessagesTimelineRow, MessagesTimelineRow>();
+  return (row: MessagesTimelineRow): MessagesTimelineRow => {
+    if (row.kind !== "message") return row;
+    const known = markedRows.get(row);
+    if (known !== undefined) return known;
+    const marked = { ...row, ...mark };
+    markedRows.set(row, marked);
+    return marked;
+  };
 }
+
+const unfoldedRow = markRowOnce({ inUnfoldedLane: true });
+const laneNamingRow = markRowOnce({ namesLane: true });
 
 const ATTACHED_ROW_KINDS: ReadonlySet<MessagesTimelineRow["kind"]> = new Set([
   "assistant-meta",
@@ -60,16 +66,21 @@ export function arrangeLaneRows(
   if (laneRows.size === 0) return rows;
 
   const laneById = new Map(lanes.map((lane) => [lane.threadId, lane]));
+  let laneAbove: ThreadId | undefined;
   return rows.flatMap((row, index): MessagesTimelineRow[] => {
     const threadId = laneOfRow(row);
+    const startsRun = row.kind === "message" && threadId !== laneAbove;
+    if (row.kind === "message") laneAbove = threadId;
     const lane = threadId === undefined ? undefined : laneById.get(threadId);
-    if (threadId === undefined || lane === undefined) return [row];
+    if (threadId === undefined) return [row];
+    const openRow = startsRun ? laneNamingRow(row) : row;
+    if (lane === undefined) return [openRow];
     const messages = laneRows.get(threadId) ?? [row];
     const { createdAt } = row;
     if (lane.open) {
       return lane.status === "running" && messages.at(-1) === row
-        ? [row, { kind: "lane-working", id: `lane-working:${threadId}`, createdAt }]
-        : [row];
+        ? [openRow, { kind: "lane-working", id: `lane-working:${threadId}`, createdAt }]
+        : [openRow];
     }
     if (messages[0] !== row) return [];
     const expanded = expandedLaneIds.has(threadId);

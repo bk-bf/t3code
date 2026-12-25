@@ -1,16 +1,30 @@
-import type { AssistantCitation, ScopedThreadRef, UserTask } from "@t3tools/contracts";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { USER_TASK_TITLE_MAX_LENGTH } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { UserTask } from "@t3tools/contracts/userTasks";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { MessageCircleQuestionMarkIcon, ReplyIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { MessageCircleQuestionMarkIcon, PencilIcon, ReplyIcon, XIcon } from "lucide-react";
+import { useState, type MouseEvent } from "react";
 
+import { contextMenuSourceOf } from "../../contextMenuSource";
 import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
+import { randomUUID } from "../../lib/utils";
+import { readLocalApi } from "../../localApi";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { textDirection } from "../../textDirection";
+import { isTrailingDoubleClick } from "../Sidebar.logic";
+import { ThreadRenameInput } from "../sidebar/SidebarThreadRow";
 import { Button } from "../ui/button";
+import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { toastManager } from "../ui/toast";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS } from "./threadDetailsPanelStyles";
@@ -29,16 +43,16 @@ export function ThreadDetailsUserTasks({
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly tasks: ReadonlyArray<UserTask>;
-  /** Puts the passage in the composer. Undefined while this client may not write to the thread. */
-  readonly onAnswer: ((passage: AssistantCitation) => void) | undefined;
+  /** Opens the reply box at the passage. Undefined while this client may not write to the thread. */
+  readonly onAnswer: ((passage: AssistantCitation, activation: string) => void) | undefined;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
   const updateUserTask = useOrchestrationCommand(threadEnvironment.updateUserTask);
-  const reveal = (task: UserTask) => {
+  const reveal = (task: UserTask, activation?: string) => {
     // The popover covers the passage on a phone.
     useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", false);
-    openAssistantCitation(navigate, citationOf(threadRef, task), null);
+    openAssistantCitation(navigate, citationOf(threadRef, task), null, activation);
   };
   const update = (change: Parameters<typeof updateUserTask>[0]["input"]["change"]) =>
     updateUserTask({
@@ -49,6 +63,35 @@ export function ThreadDetailsUserTasks({
   const dismiss = async (task: UserTask) => {
     const result = await update({ type: "close", id: task.id, by: "user" });
     if (result._tag === "Success") setDismissedId(task.id);
+  };
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+  const startRename = (task: UserTask) => {
+    if (onAnswer) setRenaming({ id: task.id, title: task.title });
+  };
+  const commitRename = async (task: UserTask, title: string) => {
+    setRenaming(null);
+    const trimmed = title.trim();
+    if (trimmed === "" || trimmed === task.title) return;
+    const result = await update({ type: "edit", id: task.id, title: trimmed });
+    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+    const error = squashAtomCommandFailure(result);
+    toastManager.add({
+      type: "error",
+      title: gt`Failed to rename task`,
+      description: error instanceof Error ? error.message : gt`An error occurred.`,
+    });
+  };
+  const openMenu = async (event: MouseEvent, task: UserTask) => {
+    const api = readLocalApi();
+    if (!api || !onAnswer) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const action = await api.contextMenu.show(
+      [{ id: "rename", label: gt`Rename` }],
+      { x: event.clientX, y: event.clientY },
+      contextMenuSourceOf(event),
+    );
+    if (action === "rename") startRename(task);
   };
   const undoId = tasks.some((task) => task.id === dismissedId) ? null : dismissedId;
   if (tasks.length === 0 && undoId === null) return null;
@@ -72,65 +115,112 @@ export function ThreadDetailsUserTasks({
         )
       }
     >
-      <ul data-thread-details-user-task-list className="flex max-h-64 flex-col overflow-y-auto">
-        {tasks.length === 0 ? (
-          <li className="px-2.5 py-1 text-xs text-muted-foreground/60">{gt`All done`}</li>
-        ) : null}
-        {tasks.map((task) => (
-          <li key={task.id} className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
-            <ThreadDetailsControl
-              part="primary"
-              multiline
-              className="items-start"
-              onClick={() => reveal(task)}
-            >
-              <MessageCircleQuestionMarkIcon
-                aria-hidden
-                className="mt-px size-4 shrink-0 text-primary"
-              />
-              <span
-                className="min-w-0 flex-1 text-start leading-snug wrap-anywhere whitespace-normal"
-                dir={textDirection(task.title)}
+      <ScrollArea
+        scrollFade
+        observeContent
+        chainVerticalScroll
+        data-thread-details-user-task-list
+        className="h-auto max-h-[clamp(6rem,var(--thread-details-user-tasks-room,16rem),16rem)]"
+      >
+        <ul className="flex flex-col">
+          {tasks.length === 0 ? (
+            <li className="px-2.5 py-1 text-xs text-muted-foreground/60">{gt`All done`}</li>
+          ) : null}
+          {tasks.map((task) =>
+            renaming?.id === task.id ? (
+              <li key={task.id} className="flex min-h-8 items-center gap-2.5 px-2.5">
+                <MessageCircleQuestionMarkIcon
+                  aria-hidden
+                  className="size-4 shrink-0 text-primary"
+                />
+                <ThreadRenameInput
+                  label={gt`Task title`}
+                  maxLength={USER_TASK_TITLE_MAX_LENGTH}
+                  title={renaming.title}
+                  onTitleChange={(title) => setRenaming({ id: task.id, title })}
+                  onCommit={() => void commitRename(task, renaming.title)}
+                  onCancel={() => setRenaming(null)}
+                />
+              </li>
+            ) : (
+              <li
+                key={task.id}
+                className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}
+                onContextMenu={(event) => void openMenu(event, task)}
               >
-                {task.title}
-              </span>
-            </ThreadDetailsControl>
-            {onAnswer ? (
-              <span className="me-1 flex shrink-0 items-center gap-0.5 self-start pt-1">
-                <SharedTooltipTrigger
-                  label={gt`Answer`}
-                  render={
-                    <ThreadDetailsControl
-                      part="icon"
-                      tone="muted"
-                      aria-label={gt`Answer ${{ title: task.title }}`}
-                      onClick={() => {
-                        reveal(task);
-                        onAnswer(citationOf(threadRef, task));
-                      }}
-                    />
-                  }
+                <ThreadDetailsControl
+                  part="primary"
+                  multiline
+                  className="items-start"
+                  onClick={(event) => {
+                    if (!isTrailingDoubleClick(event.detail)) reveal(task);
+                  }}
+                  onDoubleClick={() => startRename(task)}
                 >
-                  <ReplyIcon aria-hidden className="size-3.5" />
-                </SharedTooltipTrigger>
-                <SharedTooltipTrigger
-                  label={gt`Dismiss`}
-                  render={
-                    <ThreadDetailsControl
-                      part="icon"
-                      tone="muted"
-                      aria-label={gt`Dismiss ${{ title: task.title }}`}
-                      onClick={() => void dismiss(task)}
-                    />
-                  }
-                >
-                  <XIcon aria-hidden className="size-3.5" />
-                </SharedTooltipTrigger>
-              </span>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+                  <MessageCircleQuestionMarkIcon
+                    aria-hidden
+                    className="mt-px size-4 shrink-0 text-primary"
+                  />
+                  <span
+                    className="min-w-0 flex-1 text-start leading-snug wrap-anywhere whitespace-normal"
+                    dir={textDirection(task.title)}
+                  >
+                    {task.title}
+                  </span>
+                </ThreadDetailsControl>
+                {onAnswer ? (
+                  <span className="me-1 flex shrink-0 items-center gap-0.5 self-start pt-1">
+                    <SharedTooltipTrigger
+                      label={gt`Answer`}
+                      render={
+                        <ThreadDetailsControl
+                          part="icon"
+                          tone="muted"
+                          aria-label={gt`Answer ${{ title: task.title }}`}
+                          onClick={() => {
+                            const activation = randomUUID();
+                            onAnswer(citationOf(threadRef, task), activation);
+                            reveal(task, activation);
+                          }}
+                        />
+                      }
+                    >
+                      <ReplyIcon aria-hidden className="size-3.5" />
+                    </SharedTooltipTrigger>
+                    <SharedTooltipTrigger
+                      label={gt`Rename`}
+                      render={
+                        <ThreadDetailsControl
+                          part="icon"
+                          tone="muted"
+                          className="pointer-fine:hidden"
+                          aria-label={gt`Rename ${{ title: task.title }}`}
+                          onClick={() => startRename(task)}
+                        />
+                      }
+                    >
+                      <PencilIcon aria-hidden className="size-3.5" />
+                    </SharedTooltipTrigger>
+                    <SharedTooltipTrigger
+                      label={gt`Dismiss`}
+                      render={
+                        <ThreadDetailsControl
+                          part="icon"
+                          tone="muted"
+                          aria-label={gt`Dismiss ${{ title: task.title }}`}
+                          onClick={() => void dismiss(task)}
+                        />
+                      }
+                    >
+                      <XIcon aria-hidden className="size-3.5" />
+                    </SharedTooltipTrigger>
+                  </span>
+                ) : null}
+              </li>
+            ),
+          )}
+        </ul>
+      </ScrollArea>
     </ThreadDetailsSection>
   );
 }

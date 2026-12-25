@@ -18,6 +18,8 @@ const CITATION_HIGHLIGHT_TOTAL_MS =
   1.5 * CITATION_PULSE_DURATION_MS + CITATION_HIGHLIGHT_HOLD_MS + CITATION_HIGHLIGHT_FADE_MS;
 const CITATION_HIGHLIGHT_OPACITY = "--assistant-citation-highlight-opacity";
 const CITATION_HIGHLIGHT_PEAK = 1;
+const CITATION_SCROLL_LEAD = 120;
+const COMMENT_BOX_ROOM = 184;
 const COMMENT_HIGHLIGHT_NAME = "t3-assistant-citation-comment";
 /** The body belongs to this window. A pop-out mirrors the main window's root attributes. */
 const COMMENT_HIGHLIGHT_MARKER = "data-citation-comment-highlights";
@@ -97,6 +99,7 @@ export function observeAssistantCitationCommentSource({
 export interface AssistantCitationRequest {
   citation: AssistantCitation;
   key: string;
+  onRevealed?: ((anchor: AssistantCitationSourceAnchor | null) => void) | undefined;
 }
 
 /** Navigation owns activation state across virtual row remounts. */
@@ -191,11 +194,19 @@ function observeAssistantCitationSource(
     if (!activation.scrolled) {
       if (scrolling) return;
       const scrollRect = scrollNode.getBoundingClientRect();
+      const lead = Math.min(CITATION_SCROLL_LEAD, scrollNode.clientHeight / 3);
+      const leadAboveCommentBox = Math.max(
+        16,
+        Math.min(lead, scrollNode.clientHeight - rect.height - COMMENT_BOX_ROOM),
+      );
       const offset = Math.max(
         0,
         Math.min(
           scrollNode.scrollHeight - scrollNode.clientHeight,
-          state.scroll + rect.top - scrollRect.top - Math.min(120, scrollNode.clientHeight / 3),
+          state.scroll +
+            rect.top -
+            scrollRect.top -
+            (request.onRevealed ? leadAboveCommentBox : lead),
         ),
       );
       if (Math.abs(offset - state.scroll) > 1) {
@@ -226,11 +237,18 @@ function observeAssistantCitationSource(
       // Screen readers follow focus, not scroll; leave someone already typing alone.
       const active = root.ownerDocument.activeElement;
       if (
-        !(active instanceof HTMLElement) ||
-        !(active.isContentEditable || active.matches("input, textarea, select"))
+        !request.onRevealed &&
+        (!(active instanceof HTMLElement) ||
+          !(active.isContentEditable || active.matches("input, textarea, select")))
       ) {
         root.focus({ preventScroll: true });
       }
+      const viewport = root.closest<HTMLElement>("[data-assistant-citation-viewport]");
+      request.onRevealed?.(
+        range && viewport
+          ? { source: root, range: range.cloneRange(), viewport, clearOfText: true }
+          : null,
+      );
       if (!range && !textInFrame) {
         toastManager.add({
           type: "warning",

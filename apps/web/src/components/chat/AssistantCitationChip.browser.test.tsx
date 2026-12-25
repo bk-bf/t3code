@@ -5,7 +5,8 @@ import {
   withAssistantCitationComment,
 } from "@t3tools/shared/assistantCitations";
 import { createRef, useState, type ReactNode } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -212,6 +213,58 @@ describe("citation comment source disappearance", () => {
     await typeComment("if it's a good bug report");
     await clickButton("Save");
     expect(onSave).toHaveBeenCalledExactlyOnceWith("if it's a good bug report");
+  });
+});
+
+describe("reply box clear of the passage", () => {
+  const passage = (top: number, height: number) => {
+    const source = setup();
+    source.sourceAnchor.source.style.cssText = `position:absolute;left:40px;width:400px;margin:0;top:${top}px;height:${height}px`;
+    source.sourceAnchor.range.selectNode(source.sourceAnchor.source);
+    return {
+      sourceAnchor: { ...source.sourceAnchor, clearOfText: true },
+      [Symbol.dispose]: source[Symbol.dispose],
+    };
+  };
+  const box = () =>
+    textarea()!.closest<HTMLElement>("[data-slot=popover-popup]")!.getBoundingClientRect();
+
+  it.each([
+    { place: "below", top: 100, height: 60 },
+    { place: "above", top: 500, height: 60 },
+    { place: "at the window's edge", top: 20, height: 2000 },
+  ])("opens $place, focused, at $top px", async ({ place, top, height }) => {
+    await page.viewport(800, 600);
+    using source = passage(top, height);
+    await using _screen = await mount(source.sourceAnchor, () => true);
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(textarea());
+      if (place === "below") expect(box().top).toBeGreaterThanOrEqual(top + height);
+      if (place === "above") expect(box().bottom).toBeLessThanOrEqual(top);
+      expect(box().top).toBeGreaterThanOrEqual(0);
+      expect(box().bottom).toBeLessThanOrEqual(600);
+      if (height > 600) expect(box().top).toBeGreaterThan(300);
+    });
+  });
+
+  it("stays open with its text while a long passage scrolls", async () => {
+    await page.viewport(800, 600);
+    using source = passage(20, 3000);
+    const viewport = document.createElement("div");
+    viewport.style.cssText = "position:fixed;inset:0;overflow:auto";
+    source.sourceAnchor.source.before(viewport);
+    viewport.append(source.sourceAnchor.source);
+    source.sourceAnchor.range.selectNode(source.sourceAnchor.source);
+    onTestFinished(() => viewport.remove());
+    await using _screen = await mount({ ...source.sourceAnchor, viewport }, () => true);
+    await vi.waitFor(() => expect(document.activeElement).toBe(textarea()));
+    await typeComment("Yes, but keep");
+    viewport.scrollTop = 1500;
+    await vi.waitFor(() => {
+      expect(box().bottom).toBeLessThanOrEqual(600);
+      expect(box().top).toBeGreaterThan(300);
+    });
+    expect(textarea()?.value).toBe("Yes, but keep");
   });
 });
 
