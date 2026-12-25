@@ -4084,8 +4084,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         readonly project: ScheduledTask["modelSelection"] | null;
         readonly environment?: ScheduledTask["modelSelection"];
       } = { project: existing.modelSelection },
+      stored: ScheduledTask = existing,
+      providers?: ReadonlyArray<ServerProvider>,
     ) =>
       layerOrchestratorMcp({
+        ...(providers === undefined ? {} : { providers }),
         settings:
           defaults.environment === undefined ? {} : { defaultModelSelection: defaults.environment },
         wrapGit: (real) => GitVcsDriver.GitVcsDriver.of({ ...real, ...git }),
@@ -4109,13 +4112,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         wrapScheduledTasks: (real) =>
           ScheduledTaskService.ScheduledTaskService.of({
             ...real,
-            list: () => Effect.succeed({ tasks: [existing] }),
+            list: () => Effect.succeed({ tasks: [stored] }),
             upsert: (input) =>
               Ref.update(saved, (strategies) => [...strategies, input.workspaceStrategy]).pipe(
                 Effect.andThen(
                   inputs === undefined ? Effect.void : Ref.update(inputs, (all) => [...all, input]),
                 ),
-                Effect.as({ task: existing }),
+                Effect.as({ task: stored }),
               ),
           }),
       });
@@ -4137,6 +4140,94 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.deepEqual(yield* Ref.get(saved), [
           { type: "worktree", baseRef: "origin/master", startFromOrigin: true },
         ]);
+      }),
+    );
+
+    const claude: ServerProvider = {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      enabled: true,
+      installed: true,
+      status: "ready",
+      version: null,
+      auth: { status: "authenticated" },
+      checkedAt: "2026-12-25T00:00:00Z",
+      slashCommands: [],
+      skills: [],
+      models: [
+        {
+          slug: "claude-opus-5-6",
+          name: "Opus 5.6",
+          aliases: ["opus"],
+          isCustom: false,
+          capabilities: null,
+        },
+        { slug: "claude-opus-5-5", name: "Opus 5.5", isCustom: false, capabilities: null },
+      ],
+    };
+
+    it.effect(
+      "an update moves a stored task to the project checkout and a family's newest model",
+      () =>
+        Effect.gen(function* () {
+          const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
+          const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+          const stored: ScheduledTask = {
+            ...existing,
+            workspaceStrategy: {
+              type: "worktree",
+              baseRef: "origin/master",
+              startFromOrigin: true,
+            },
+            modelSelection: { instanceId: claude.instanceId, model: "claude-opus-5-5" },
+          };
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+            Effect.provide(service(masterRepository, saved, inputs, undefined, stored, [claude])),
+          );
+          const listed = yield* mcp.listScheduledTasks(client, { projectId });
+          assert.deepEqual(listed.tasks[0]?.modelSelection?.model, "claude-opus-5-6");
+          const scheduledTaskId = stored.id;
+          yield* mcp.updateScheduledTask(client, {
+            scheduledTaskId,
+            workspaceStrategy: { type: "root" },
+          });
+          yield* mcp.updateScheduledTask(client, { scheduledTaskId, title: "Renamed" });
+          yield* mcp.updateScheduledTask(client, {
+            scheduledTaskId,
+            modelSelection: { instanceId: claude.instanceId, model: "opus" },
+          });
+          assert.deepEqual(
+            (yield* Ref.get(inputs)).map((input) => [
+              input.id,
+              input.workspaceStrategy.type,
+              input.modelSelection.model,
+            ]),
+            [
+              [stored.id, "root", "claude-opus-5-5"],
+              [stored.id, "worktree", "claude-opus-5-5"],
+              [stored.id, "worktree", "claude-opus-5-6"],
+            ],
+          );
+        }),
+    );
+
+    it.effect("a new task takes a family alias and the project checkout", () =>
+      Effect.gen(function* () {
+        const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
+        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(service(masterRepository, saved, inputs, undefined, existing, [claude])),
+        );
+        yield* mcp.scheduleTask(client, {
+          projectId,
+          prompt: "Check the build",
+          schedule,
+          modelSelection: { instanceId: claude.instanceId, model: "opus" },
+          workspaceStrategy: { type: "root" },
+        });
+        const [input] = yield* Ref.get(inputs);
+        assert.equal(input?.modelSelection.model, "claude-opus-5-6");
+        assert.deepEqual(input?.workspaceStrategy, { type: "root" });
       }),
     );
 
