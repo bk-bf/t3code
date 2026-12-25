@@ -12,6 +12,8 @@ export interface LaneMerge {
   readonly throughRunOrdinal: number;
   readonly text: string;
   readonly messageCount: number;
+  /** The lane named work that only the main chat can do. */
+  readonly leavesWork: boolean;
   readonly finishedAtMs: number;
   readonly queuedAtMs: number;
 }
@@ -120,6 +122,8 @@ export function makeLaneHub() {
       return true;
     },
     has: (parentThreadId: ThreadId) => queues.has(parentThreadId),
+    waitingWork: (parentThreadId: ThreadId): LaneMerge | undefined =>
+      queues.get(parentThreadId)?.findLast(({ merge }) => merge.leavesWork)?.merge,
     /** One hook answer's worth, for an agent in the middle of a turn. */
     takePart: (parentThreadId: ThreadId): string | undefined => {
       midTurnTakers.add(parentThreadId);
