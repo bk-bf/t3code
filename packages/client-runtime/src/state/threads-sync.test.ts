@@ -51,7 +51,12 @@ import * as Persistence from "../platform/persistence.ts";
 import {
   ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION,
   StoredOrchestrationThreadSnapshot,
+  decodeOrDiscardOrchestrationCache,
 } from "../platform/orchestrationCache.ts";
+import {
+  decodeStoredThreadSnapshot,
+  makeStoredThreadSnapshotEncoder,
+} from "../platform/threadCacheEncoding.ts";
 import * as RpcSession from "../rpc/session.ts";
 import { v2Now, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import { onThreadRequestsResolved, type ThreadRequestsResolved } from "./threadRequests.ts";
@@ -493,6 +498,72 @@ describe("EnvironmentThreads", () => {
         expect(yield* Ref.get(h.loaderCalls)).toBe(hasCard ? 0 : 1);
         expect(Option.getOrThrow(state.data)).toEqual(PROJECTION_WITH_QUESTION);
         expect(yield* Ref.get(h.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE);
+      }),
+  );
+
+  it.effect.each([5, 7, 6, 8] as const)(
+    "a schema %i chat saved by a client without tasks and lanes loads them from the server",
+    (schemaVersion) =>
+      Effect.gen(function* () {
+        const { thread } = BASE_PROJECTION;
+        const current = {
+          ...BASE_PROJECTION,
+          thread: {
+            ...thread,
+            lineage: {
+              ...thread.lineage,
+              sideChat: true,
+              lane: {
+                status: "open" as const,
+                openedAt: "2026-06-20T00:00:00.000Z",
+                collapsedAt: null,
+                collapsedThroughRunOrdinal: 0,
+                deliveredThroughRunOrdinal: 0,
+              },
+            },
+            userTasks: [
+              {
+                id: "task-1",
+                title: "Pick a cache",
+                passage: {
+                  messageId: MessageId.make("message-1"),
+                  text: "Which cache?",
+                  start: 0,
+                  end: 12,
+                  prefix: "",
+                  suffix: "",
+                },
+                createdAt: "2026-06-20T00:00:00.000Z",
+              },
+            ],
+          },
+        };
+        const encode = makeStoredThreadSnapshotEncoder({
+          format: schemaVersion % 2 === 1 ? "full" : "compact",
+        });
+        const written = yield* encode({
+          environmentId: TARGET.environmentId,
+          threadId: THREAD_ID,
+          snapshot: { snapshotSequence: CACHED_SNAPSHOT_SEQUENCE, projection: BASE_PROJECTION },
+        });
+        const writtenByOlderClient = Option.getOrThrow(written).replace(
+          /"schemaVersion":\d+/,
+          `"schemaVersion":${schemaVersion}`,
+        );
+        const h = yield* makeHarness({
+          loadCached: decodeOrDiscardOrchestrationCache(
+            decodeStoredThreadSnapshot(writtenByOlderClient).pipe(
+              Effect.map((stored) => Option.some(stored.snapshot)),
+            ),
+            Effect.void,
+          ),
+          httpSnapshot: {
+            _tag: "present",
+            snapshot: { snapshotSequence: CACHED_SNAPSHOT_SEQUENCE, projection: current },
+          },
+        });
+        const state = yield* awaitThreadState(h.observed, (value) => value.status === "live");
+        expect(Option.getOrThrow(state.data).thread).toEqual(current.thread);
       }),
   );
 
