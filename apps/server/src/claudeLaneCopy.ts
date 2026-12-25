@@ -43,7 +43,9 @@ function preservedUuids(boundary: unknown): ReadonlySet<string> | undefined {
   const preserved = field(metadata, "preservedMessages");
   if (preserved == null) return field(metadata, "preservedSegment") == null ? new Set() : undefined;
   const uuids = field(preserved, "allUuids") ?? field(preserved, "uuids");
-  return Array.isArray(uuids) ? new Set(uuids.filter((uuid) => typeof uuid === "string")) : undefined;
+  return Array.isArray(uuids)
+    ? new Set(uuids.filter((uuid) => typeof uuid === "string"))
+    : undefined;
 }
 
 const isStateLine = (text: string) =>
