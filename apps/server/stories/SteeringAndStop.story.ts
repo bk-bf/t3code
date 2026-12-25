@@ -886,7 +886,15 @@ describe("Regressions: Steering & Stop Safety", () => {
           assert.lengthOf(notices, 2);
           for (const text of ["steer with a file", "second steer"]) {
             assert.isTrue(
-              notices.some((notice) => notice.includes(text) && notice.includes("may have seen")),
+              notices.some(
+                (notice) =>
+                  notice.includes(text) &&
+                  notice.includes(
+                    reported === "cancelled" && text === "second steer"
+                      ? "had not read"
+                      : "may have read",
+                  ),
+              ),
             );
           }
         }),

@@ -816,23 +816,22 @@ export const layer: Layer.Layer<
               ) {
                 return [];
               }
-              if (
+              const occurredAt = yield* DateTime.now;
+              const unreadAtStop =
                 input.event.status === "cancelled" &&
                 item.type === "user_message" &&
                 item.status === "pending" &&
-                (yield* projections.hasRunInterruptRequest(item.threadId, item.runId))
-              ) {
-                return [];
-              }
-              const occurredAt = yield* DateTime.now;
+                (yield* projections.hasRunInterruptRequest(item.threadId, item.runId));
               return [
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
                   threadId: item.threadId,
                   payload: {
                     ...item,
-                    status: input.event.status,
-                    completedAt: input.event.status === "pending" ? null : occurredAt,
+                    status: unreadAtStop ? "pending" : input.event.status,
+                    ...(unreadAtStop ? { startedAt: null } : {}),
+                    completedAt:
+                      unreadAtStop || input.event.status === "pending" ? null : occurredAt,
                     updatedAt: occurredAt,
                   },
                   runId: item.runId,
