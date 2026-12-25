@@ -119,9 +119,7 @@ describe("withNewestClaudeModel", () => {
         { id: "contextWindow", value: "200k" },
       ]),
     ).toEqual([{ id: "effort", value: "high" }]);
-    expect(options([{ id: "effort", value: "gone" }])).toEqual([
-      { id: "effort", value: "medium" },
-    ]);
+    expect(options([{ id: "effort", value: "gone" }])).toEqual([{ id: "effort", value: "medium" }]);
     expect(options(undefined)).toBeUndefined();
   });
 });

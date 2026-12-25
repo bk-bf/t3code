@@ -67,7 +67,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import { loadProvidersWithCurrentModels, withNewestClaudeModel } from "../provider/newestClaudeModel.ts";
+import {
+  loadProvidersWithCurrentModels,
+  withNewestClaudeModel,
+} from "../provider/newestClaudeModel.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
