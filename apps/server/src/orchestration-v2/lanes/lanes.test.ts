@@ -691,8 +691,9 @@ it.effect("a busy agent takes up what a lane left for it, and no turn starts for
   }).pipe(Effect.scoped),
 );
 
-for (const laneEnds of ["before", "after"] as const)
-  it.effect(`work a lane left starts one turn when the agent ends ${laneEnds} it was told`, () =>
+it.effect.each(["before", "after"] as const)(
+  "work a lane left starts one turn when the lane ends %s the agent",
+  (laneEnds) =>
     Effect.gen(function* () {
       const test = yield* setup(true);
       test.replies.set("first", LEFT);
@@ -724,7 +725,7 @@ for (const laneEnds of ["before", "after"] as const)
         ["user", "lane_left"],
       );
     }).pipe(Effect.scoped),
-  );
+);
 
 it.effect("work a lane left waits when the user stopped the agent", () =>
   Effect.gen(function* () {
