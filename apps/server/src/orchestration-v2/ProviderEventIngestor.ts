@@ -918,6 +918,14 @@ export const layer: Layer.Layer<
               ) {
                 return [];
               }
+              if (
+                input.event.status === "cancelled" &&
+                item.type === "user_message" &&
+                item.status === "pending" &&
+                (yield* projections.hasRunInterruptRequest(item.threadId, item.runId))
+              ) {
+                return [];
+              }
               const occurredAt = yield* DateTime.now;
               return [
                 yield* makeDomainEvent(input, {
