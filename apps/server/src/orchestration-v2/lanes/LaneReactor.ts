@@ -275,10 +275,7 @@ const make = Effect.gen(function* () {
     const copies: Array<{ readonly ordinal: number; readonly span: TimeSpan }> = [];
     let uncopiedMessageCount = 0;
     const posts = input.items.filter((item) => item.type === "dynamic_tool").map(postAsMessage);
-    const done = input.items
-      .map(postAsMessage)
-      .filter(isLaneMessage)
-      .filter(isDone);
+    const done = input.items.map(postAsMessage).filter(isLaneMessage).filter(isDone);
     for (const item of done) {
       const row = yield* projections.getTurnItem({
         threadId: input.parentThreadId,
@@ -292,8 +289,7 @@ const make = Effect.gen(function* () {
       else {
         copies.push({
           ordinal: row.ordinal,
-          span:
-            item.type === "user_message" ? sentToRead(item) : [doneAtMs(item), doneAtMs(item)],
+          span: item.type === "user_message" ? sentToRead(item) : [doneAtMs(item), doneAtMs(item)],
         });
       }
     }
