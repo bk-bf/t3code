@@ -718,11 +718,7 @@ it.effect.each([
         text: "answer",
         streaming: false,
       };
-      for (const [index, payload] of [
-        steered(sentMinute),
-        answer,
-        steered(readMinute),
-      ].entries()) {
+      for (const [index, payload] of [steered(sentMinute), answer, steered(readMinute)].entries()) {
         yield* test.eventSink.write({
           events: [
             {
