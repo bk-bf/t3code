@@ -1,5 +1,5 @@
 import type { ThreadLane } from "@t3tools/client-runtime/state/thread-lanes";
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 

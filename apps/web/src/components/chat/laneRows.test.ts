@@ -1,5 +1,5 @@
 import type { ThreadLane } from "@t3tools/client-runtime/state/thread-lanes";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { arrangeLaneRows } from "./laneRows";

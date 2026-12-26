@@ -1,5 +1,5 @@
 import type { ThreadLane } from "@t3tools/client-runtime/state/thread-lanes";
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react";
 import { MessageSquareIcon, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
