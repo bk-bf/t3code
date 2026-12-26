@@ -24,11 +24,12 @@ const lane: ThreadLane = {
   threadId: laneId,
   title: "Lane",
   open: true,
+  merged: false,
   status: "idle",
   openedAt: "2026-12-24T00:00:00.000Z",
   mergedAt: null,
 };
-const merged = { ...lane, open: false, mergedAt: "2026-12-24T00:05:00.000Z" };
+const merged = { ...lane, open: false, merged: true, mergedAt: "2026-12-24T00:05:00.000Z" };
 const arrange = (lanes: ReadonlyArray<ThreadLane>, expanded: ReadonlyArray<ThreadId> = []) =>
   arrangeLaneRows(rows, lanes, new Set(expanded)).map((row) => row.id);
 
@@ -39,7 +40,14 @@ describe("arrangeLaneRows", () => {
     expect(arrangeLaneRows(plain, [lane], new Set())).toBe(plain);
   });
 
-  it("leaves an open lane's messages in time order without a row of its own", () => {
+  it("shows only the opening message of an open lane, and that it works", () => {
+    const opened = rows.slice(0, 3);
+    expect(
+      arrangeLaneRows(opened, [{ ...lane, status: "running" }], new Set()).map((row) => row.id),
+    ).toEqual(["main-1", "ask", "lane-working:lane", "main-2"]);
+  });
+
+  it("leaves messages an older server copied from an open lane in time order", () => {
     expect(arrange([lane])).toEqual(["main-1", "ask", "main-2", "reply"]);
     expect(arrange([{ ...lane, status: "running" }]).at(-1)).toBe("lane-working:lane");
   });
@@ -73,6 +81,12 @@ describe("arrangeLaneRows", () => {
       "lane-end:lane",
       "main-2",
     ]);
+  });
+
+  it("keeps the merged part folded while a follow-up runs in the lane", () => {
+    const reopened = { ...merged, open: true, status: "running" };
+    expect(arrange([reopened])).toEqual(["main-1", "lane-start:lane", "main-2"]);
+    expect(arrange([reopened], [laneId])).toEqual(arrange([merged], [laneId]));
   });
 
   it("names an open lane once per run of its messages, and a merged one only by its own rows", () => {

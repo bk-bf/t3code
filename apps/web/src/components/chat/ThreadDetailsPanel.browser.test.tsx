@@ -26,6 +26,7 @@ const SCRATCH_ROOT = "/home/user/.t3/scratch";
 const state = vi.hoisted(() => ({
   workspaceRoot: "",
   folder: "",
+  lanes: [] as unknown[],
   pullRequests: [] as unknown[],
   issues: [] as unknown[],
   configLoaded: true,
@@ -76,6 +77,11 @@ vi.mock(import("~/components/files/projectFilesQueryState"), async (importOrigin
     }) as never,
   };
 });
+
+vi.mock(import("~/state/lanes"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useTimelineLanes: (() => state.lanes) as never,
+}));
 
 const userTaskUpdates = vi.hoisted(() => ({ run: vi.fn() }));
 vi.mock(import("~/state/use-orchestration-command"), async (importOriginal) => {
@@ -648,6 +654,30 @@ it("lists what waits for the user above everything else, and opens the passage o
   await expect
     .poll(() => assistantCitationFromLocation(screen.router!.state.location.href))
     .toMatchObject({ ...threadRef, messageId: "message-b", text: "Why Keep the old save?" });
+});
+
+it("opens a task on a lane's message in the lane while it is open, and in the main chat after", async () => {
+  using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+  const laneThreadId = ThreadId.make("lane");
+  const task = userTask("a", "Merge the faster path?");
+  const userTasks = [{ ...task, passage: { ...task.passage, laneThreadId } }];
+  const panel = <Panel fixture={fixture} userTasks={userTasks} onAnswerUserTask={() => {}} />;
+  state.lanes = [{ threadId: laneThreadId, open: true }];
+  onTestFinished(() => {
+    state.lanes = [];
+  });
+  await using screen = await render(panel);
+  const open = async () => {
+    await page.getByRole("button", { name: task.title, exact: true }).click();
+    return expect.poll(() => assistantCitationFromLocation(screen.router!.state.location.href));
+  };
+  await (await open()).toMatchObject({ threadId: laneThreadId, messageId: "message-a" });
+
+  state.lanes = [{ threadId: laneThreadId, open: false }];
+  await screen.rerender(
+    <Panel fixture={fixture} userTasks={[...userTasks]} onAnswerUserTask={() => {}} />,
+  );
+  await (await open()).toMatchObject({ ...threadRef, messageId: "message-a" });
 });
 
 it("lists the parent's tasks in a helper chat, and opens them in the parent", async () => {

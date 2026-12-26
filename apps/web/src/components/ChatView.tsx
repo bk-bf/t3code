@@ -183,7 +183,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
@@ -197,6 +197,7 @@ import {
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
+  answeringPassageAtom,
   assistantCitationFromLocation,
   selectAssistantCitationHref,
   selectAssistantCitationKey,
@@ -886,10 +887,7 @@ export default function ChatView(props: ChatViewProps) {
     }
     return inserted;
   };
-  const [answeringPassage, setAnsweringPassage] = useState<{
-    citation: AssistantCitation;
-    activation: string;
-  } | null>(null);
+  const [answeringPassage, setAnsweringPassage] = useAtom(answeringPassageAtom);
   const openAnswerBox = useStableCallback((sourceAnchor: AssistantCitationSourceAnchor | null) => {
     if (answeringPassage === null) return;
     setAnsweringPassage(null);

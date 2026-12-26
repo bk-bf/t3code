@@ -19,7 +19,13 @@ const child = (
       sideChat: true,
       ...(lane === undefined
         ? {}
-        : { lane: { ...lane, collapsedAt: lane.status === "open" ? null : lane.openedAt } }),
+        : {
+            lane: {
+              ...lane,
+              collapsedAt: lane.status === "open" ? null : lane.openedAt,
+              collapsedThroughRunOrdinal: lane.status === "open" ? 0 : 1,
+            },
+          }),
     },
     ...overrides,
   }) as unknown as Child;

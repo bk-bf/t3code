@@ -37,6 +37,12 @@ declare module "@tanstack/react-router" {
   }
 }
 
+/** The task being answered. A lane shows its passage in a tab, whose chat then takes the answer. */
+export const answeringPassageAtom = Atom.make<{
+  readonly citation: AssistantCitation;
+  readonly activation: string;
+} | null>(null).pipe(Atom.withLabel("web-answering-passage"));
+
 const CITATION_HASH_PREFIX = "assistant-citation=";
 const MAX_CITATION_HASH_LENGTH =
   CITATION_HASH_PREFIX.length + Math.ceil(MAX_CITATION_HREF_LENGTH / 3) * 4;
