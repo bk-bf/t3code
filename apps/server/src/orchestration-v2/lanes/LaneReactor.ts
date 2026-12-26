@@ -188,7 +188,7 @@ const make = Effect.gen(function* () {
   const turnTokens = makeTurnTokenReader(projections);
   const compactingItems = new Set<TurnItemId>();
   const held = new Set<string>();
-  const slowestCopyMs = new Map<ThreadId, number>();
+  const lastCopiedAtMs = new Map<ThreadId, number>();
 
   const ids = (
     lane: Pick<OrchestrationV2AppThread, "id" | "lineage" | "modelSelection">,
@@ -223,7 +223,8 @@ const make = Effect.gen(function* () {
       .filter(isLaneMessage)
       .filter(
         (item) => isDone(item) && !mirrored.has(item.id) && !isRoutedLaneMessage(item.messageId),
-      );
+      )
+      .toSorted((left, right) => doneAtMs(left) - doneAtMs(right));
     if (missing.length === 0) return;
     const parent = yield* projections.getThreadRecords(parentThreadId, ["runs"], {
       runStatuses: ["preparing", "starting", "running", "waiting"],
@@ -258,11 +259,19 @@ const make = Effect.gen(function* () {
             },
           ],
         });
-        const lateMs = ms(yield* DateTime.now) - doneAtMs(item);
-        slowestCopyMs.set(laneThreadId, Math.max(slowestCopyMs.get(laneThreadId) ?? 0, lateMs));
+        lastCopiedAtMs.set(laneThreadId, ms(yield* DateTime.now));
       }
       mirrored.add(item.id);
     }
+  });
+
+  const copyMerged = Effect.fn("LaneReactor.copyMerged")(function* (item: OrchestrationV2TurnItem) {
+    const lane = yield* projections.getThread(item.threadId);
+    const { parentThreadId, lane: record } = lane.lineage;
+    if (record === undefined || parentThreadId === null || item.runId === null) return;
+    const run = yield* projections.getRun(item.threadId, item.runId);
+    if (run === undefined || run.ordinal > record.collapsedThroughRunOrdinal) return;
+    yield* mirror(item.threadId, parentThreadId, [item]);
   });
 
   /** What the merged text and the main chat lack of the lane, read back from what was stored. */
@@ -272,6 +281,7 @@ const make = Effect.gen(function* () {
     readonly runIds: ReadonlyArray<RunId>;
     readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
     readonly text: string;
+    readonly mergedAtMs: number;
   }) {
     const { messages } = yield* projections.getThreadRecords(input.laneThreadId, ["messages"], {
       messageRunIds: input.runIds,
@@ -310,7 +320,10 @@ const make = Effect.gen(function* () {
       copiesInOrder: fitsTimeOrder(
         copies.toSorted((left, right) => left.ordinal - right.ordinal).map(({ span }) => span),
       ),
-      slowestCopyMs: slowestCopyMs.get(input.laneThreadId) ?? 0,
+      slowestCopyMs: Math.max(
+        0,
+        (lastCopiedAtMs.get(input.laneThreadId) ?? input.mergedAtMs) - input.mergedAtMs,
+      ),
     };
   });
 
@@ -384,6 +397,8 @@ const make = Effect.gen(function* () {
       turnItemTypes: LANE_MERGE_ITEM_TYPES,
     });
     const items = turnItems.toSorted((left, right) => left.ordinal - right.ordinal);
+    const collapsedAt = lane.lineage.lane?.collapsedAt ?? null;
+    const mergedAtMs = collapsedAt === null ? ms(yield* DateTime.now) : Date.parse(collapsedAt);
     yield* mirror(lane.id, parentThreadId, items).pipe(
       Effect.catchCause(failed(lane.id, "mirror")),
     );
@@ -417,10 +432,11 @@ const make = Effect.gen(function* () {
           runIds: merged.map((run) => run.id),
           items,
           text,
+          mergedAtMs,
         })),
       });
       hub.reportKept(merge);
-      slowestCopyMs.delete(lane.id);
+      lastCopiedAtMs.delete(lane.id);
     }
     yield* wakeForLeftWork(parentThreadId);
   });
@@ -473,18 +489,6 @@ const make = Effect.gen(function* () {
     const parentThreadId = lane.lineage.parentThreadId;
     if (record === undefined || parentThreadId === null || lane.deletedAt !== null) return;
     const runs = records.runs.toSorted((left, right) => left.ordinal - right.ordinal);
-    const { turnItems } = yield* projections.getThreadRecords(laneThreadId, ["turnItems"], {
-      turnItemRunIds: runs
-        .filter((run) => run.ordinal > record.deliveredThroughRunOrdinal)
-        .map((run) => run.id),
-      turnItemTypes: ["user_message", "assistant_message"],
-    });
-    yield* mirror(
-      laneThreadId,
-      parentThreadId,
-      turnItems.toSorted((left, right) => left.ordinal - right.ordinal),
-    ).pipe(Effect.catchCause(failed(laneThreadId, "mirror")));
-
     if (record.collapsedThroughRunOrdinal > record.deliveredThroughRunOrdinal) {
       yield* queueMerge(
         lane,
@@ -655,11 +659,9 @@ const make = Effect.gen(function* () {
             yield* reportFirstOutput(event.threadId, item.runId);
           }
           if (!isDone(item)) return;
-          return yield* event.payload.type === "dynamic_tool"
-            ? mirror(event.threadId, parentOfLane.get(event.threadId)!, [item]).pipe(
-                Effect.catchCause(failed(event.threadId, "mirror")),
-              )
-            : syncLane(event.threadId);
+          yield* copyMerged(item).pipe(Effect.catchCause(failed(event.threadId, "mirror")));
+          if (event.payload.type === "dynamic_tool") return;
+          return yield* syncLane(event.threadId);
         }
         case "thread.deleted":
           parentOfLane.delete(event.threadId);
@@ -705,7 +707,7 @@ const make = Effect.gen(function* () {
       `;
       if (holder === undefined || parentOfLane.get(holder.thread_id) !== parentThreadId) continue;
       const post = yield* projections.getTurnItem({ threadId: holder.thread_id, itemId });
-      if (post !== null) yield* mirror(holder.thread_id, parentThreadId, [post]);
+      if (post !== null) yield* copyMerged(post);
     }
   });
 

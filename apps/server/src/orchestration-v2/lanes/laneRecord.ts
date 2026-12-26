@@ -25,7 +25,7 @@ export function changeLane(
 ): OrchestrationV2ThreadLane | undefined {
   switch (change.type) {
     case "open":
-      return lane.status === "open" ? undefined : { ...lane, status: "open", collapsedAt: null };
+      return lane.status === "open" ? undefined : { ...lane, status: "open" };
     case "collapse":
       return change.throughRunOrdinal <= lane.collapsedThroughRunOrdinal
         ? undefined

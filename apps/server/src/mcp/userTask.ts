@@ -68,12 +68,14 @@ const recentAnswers = Effect.fnUntraced(function* (
 
 const findPassage = Effect.fn("mcp.findUserTaskPassage")(function* (
   threads: ThreadContext["threads"],
-  threadIds: ReadonlyArray<ThreadId>,
+  callerId: ThreadId,
+  ownerId: ThreadId,
   input: UserTaskInput & { readonly quote: string },
 ) {
-  const answers = new Map<MessageId, string>();
-  for (const threadId of threadIds) {
-    for (const [id, text] of yield* recentAnswers(threads, threadId)) answers.set(id, text);
+  const answers = new Map<MessageId, { readonly text: string; readonly threadId: ThreadId }>();
+  for (const threadId of new Set([callerId, ownerId])) {
+    for (const [id, text] of yield* recentAnswers(threads, threadId))
+      answers.set(id, { text, threadId });
   }
   // A quote copied from the message's Markdown can hold a link target, which the rendered text lacks.
   const quotes = [input.quote, yield* renderText(input.quote)];
@@ -82,7 +84,7 @@ const findPassage = Effect.fn("mcp.findUserTaskPassage")(function* (
     return yield* invalid("`quote` needs words from the message.");
   }
   const found: Array<UserTaskPassage> = [];
-  for (const [messageId, source] of answers) {
+  for (const [messageId, { text: source, threadId }] of answers) {
     if (input.messageId !== undefined && messageId !== input.messageId) continue;
     const words = wordText(source);
     if (!starts.some((start) => start !== "" && words.includes(start))) continue;
@@ -93,7 +95,12 @@ const findPassage = Effect.fn("mcp.findUserTaskPassage")(function* (
         .find((passages) => passages.length > 0) ?? [];
     for (const { start, end } of places) {
       const selector = createAssistantTextSelector(text, start, end);
-      if (selector !== null) found.push({ messageId, ...selector });
+      if (selector === null) continue;
+      found.push({
+        messageId,
+        ...selector,
+        ...(threadId === ownerId ? {} : { laneThreadId: threadId }),
+      });
     }
   }
   const [passage, ...others] = found;
@@ -116,11 +123,12 @@ const findPassage = Effect.fn("mcp.findUserTaskPassage")(function* (
 
 const requirePassage = Effect.fnUntraced(function* (
   threads: ThreadContext["threads"],
-  threadIds: ReadonlyArray<ThreadId>,
+  callerId: ThreadId,
+  ownerId: ThreadId,
   input: UserTaskInput & { readonly quote: string },
 ) {
   // Text written just before this call can still be on its way into the thread.
-  const passage = yield* findPassage(threads, threadIds, input).pipe(
+  const passage = yield* findPassage(threads, callerId, ownerId, input).pipe(
     Effect.repeat({
       until: Option.isSome,
       schedule: Schedule.spaced("500 millis"),
@@ -172,7 +180,7 @@ export const userTaskFromAgent = Effect.fn("mcp.userTask")(function* (input: Use
   const passage =
     quote === undefined || input.action === "close"
       ? undefined
-      : yield* requirePassage(threads, [...new Set([callerId, owner.id])], { ...input, quote });
+      : yield* requirePassage(threads, callerId, owner.id, { ...input, quote });
   const taskId = input.action === "add" ? commandId.slice(-8) : input.taskId;
   if (taskId === undefined) return yield* invalid(`${input.action} needs \`taskId\`.`);
   let change: UserTaskChange;

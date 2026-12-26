@@ -671,7 +671,7 @@ it.effect.each([
   [8, 11, true],
   [11, 12, false],
 ] as const)(
-  "a message sent at minute %i, above an answer of minute 10 and read at minute %i, is in time order: %s",
+  "a message sent at minute %i, above an answer of minute 10 and read at minute %i, is merged in time order: %s",
   ([sentMinute, readMinute, inOrder]) =>
     Effect.gen(function* () {
       const test = yield* setup(true);
@@ -737,7 +737,7 @@ it.effect.each([
       yield* test.release("first");
       yield* test.laneWas("first", "collapsed");
       const merge = (yield* test.events).find((event) => event.event === "collapse_queued");
-      assert.deepInclude(merge, { inTimeOrder: inOrder, copiesInOrder: inOrder });
+      assert.deepInclude(merge, { inTimeOrder: inOrder, copiesInOrder: true });
     }).pipe(Effect.scoped),
 );
 
@@ -1526,6 +1526,78 @@ it.effect("a stopped lane stays open and reports the failure until it is merged 
       (yield* test.events).find((event) => event.event === "failed"),
       { stage: "run", reason: "interrupted", laneThreadId: lane, mainThreadId: mainId },
     );
+  }).pipe(Effect.scoped),
+);
+
+it.effect("the main chat holds an open lane's opening message alone until each merge", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    const lane = test.lane("first");
+    const inMainChat = test.main.pipe(
+      Effect.map(({ turnItems }) =>
+        turnItems
+          .filter((item) => item.lane?.threadId === lane)
+          .toSorted((left, right) => left.ordinal - right.ordinal)
+          .flatMap((item) =>
+            item.type === "user_message" || item.type === "assistant_message" ? [item.text] : [],
+          ),
+      ),
+    );
+    const runWas = (text: string, status: "running" | "completed" | "interrupted") =>
+      test
+        .until(
+          (event) =>
+            event.type === "run.updated" &&
+            event.threadId === lane &&
+            event.payload.userMessageId.endsWith(`message:${text}`) &&
+            event.payload.status === status,
+        )
+        .pipe(Effect.andThen(test.idle));
+
+    yield* test.send("first");
+    yield* test.turnRunning(lane);
+    yield* test.send("second", { threadId: lane });
+    yield* test.release("first");
+    yield* runWas("first", "completed");
+    assert.deepEqual(yield* inMainChat, ["first"]);
+
+    yield* test.release("second");
+    yield* test.laneWas("first", "collapsed");
+    const merged = ["first", "Answer to first", "second", "Answer to second"];
+    assert.deepEqual(yield* inMainChat, merged);
+    const mergedAt = (yield* test.projections.getThread(lane)).lineage.lane?.collapsedAt ?? null;
+    assert.isString(mergedAt);
+
+    yield* TestClock.adjust("10 minutes");
+    yield* test.send("build", {
+      threadId: lane,
+      commandId: CommandId.make("send:follow-up"),
+      messageId: MessageId.make("message:follow-up"),
+    });
+    yield* runWas("follow-up", "running");
+    assert.deepEqual(yield* inMainChat, merged);
+    assert.deepInclude((yield* test.projections.getThread(lane)).lineage.lane, {
+      status: "open",
+      collapsedAt: mergedAt,
+    });
+    yield* test.orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("stop-lane"),
+      threadId: lane,
+    });
+    yield* runWas("follow-up", "interrupted");
+    assert.deepEqual(yield* inMainChat, merged);
+
+    yield* TestClock.adjust("10 minutes");
+    yield* test.send("go on", { threadId: lane });
+    yield* runWas("go on", "completed");
+    assert.deepEqual(yield* inMainChat, [...merged, "build", "go on", "Answer to go on"]);
+    const merges = (yield* test.events).filter((event) => event.event === "collapse_queued");
+    assert.isAtLeast(merges.length, 2);
+    for (const merge of merges) {
+      assert.deepInclude(merge, { uncopiedMessageCount: 0, copiesInOrder: true });
+      assert.isBelow(Number(merge.slowestCopyMs), 10_000);
+    }
   }).pipe(Effect.scoped),
 );
 
