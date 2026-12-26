@@ -2,6 +2,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { ThreadLane } from "@t3tools/client-runtime/state/thread-lanes";
 import { USER_TASK_TITLE_MAX_LENGTH } from "@t3tools/contracts/userTasks";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -16,6 +17,7 @@ import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
 import { randomUUID } from "../../lib/utils";
 import { readLocalApi } from "../../localApi";
 import { useRightPanelStore } from "../../rightPanelStore";
+import { useTimelineLanes } from "../../state/lanes";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { textDirection } from "../../textDirection";
@@ -29,10 +31,17 @@ import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS } from "./threadDetailsPanelStyles";
 
-const citationOf = (threadRef: ScopedThreadRef, task: UserTask): AssistantCitation => ({
+const citationOf = (
+  threadRef: ScopedThreadRef,
+  { passage: { laneThreadId, ...passage } }: UserTask,
+  lanes: ReadonlyArray<ThreadLane>,
+): AssistantCitation => ({
   version: 1,
-  ...threadRef,
-  ...task.passage,
+  environmentId: threadRef.environmentId,
+  threadId:
+    lanes.find((lane) => lane.open && lane.threadId === laneThreadId)?.threadId ??
+    threadRef.threadId,
+  ...passage,
 });
 
 /** What the agent waits for the user on. Each row leads to the passage that explains it. */
@@ -51,11 +60,12 @@ export function ThreadDetailsUserTasks({
 }) {
   const gt = useGT();
   const navigate = useNavigate();
+  const lanes = useTimelineLanes(threadRef);
   const updateUserTask = useOrchestrationCommand(threadEnvironment.updateUserTask);
   const reveal = (task: UserTask, activation?: string) => {
     // The popover covers the passage on a phone.
     useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", false);
-    openAssistantCitation(navigate, citationOf(threadRef, task), null, activation);
+    openAssistantCitation(navigate, citationOf(threadRef, task, lanes), null, activation);
   };
   const update = (change: Parameters<typeof updateUserTask>[0]["input"]["change"]) =>
     updateUserTask({
@@ -182,7 +192,7 @@ export function ThreadDetailsUserTasks({
                           aria-label={gt`Answer ${{ title: task.title }}`}
                           onClick={() => {
                             const activation = randomUUID();
-                            onAnswer(citationOf(threadRef, task), activation);
+                            onAnswer(citationOf(threadRef, task, lanes), activation);
                             reveal(task, activation);
                           }}
                         />

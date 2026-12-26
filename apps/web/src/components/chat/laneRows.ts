@@ -77,7 +77,7 @@ export function arrangeLaneRows(
     if (lane === undefined) return [openRow];
     const messages = laneRows.get(threadId) ?? [row];
     const { createdAt } = row;
-    if (lane.open) {
+    if (lane.open && !lane.merged) {
       return lane.status === "running" && messages.at(-1) === row
         ? [openRow, { kind: "lane-working", id: `lane-working:${threadId}`, createdAt }]
         : [openRow];

@@ -6,6 +6,7 @@ export interface ThreadLane {
   readonly threadId: ThreadId;
   readonly title: string;
   readonly open: boolean;
+  readonly merged: boolean;
   readonly status: string;
   readonly openedAt: string;
   readonly mergedAt: string | null;
@@ -27,6 +28,7 @@ export function threadLanes(
         threadId: thread.id,
         title: thread.title,
         open: lane.status === "open" && thread.archivedAt === null,
+        merged: lane.collapsedThroughRunOrdinal > 0,
         status: thread.activityRunStatus ?? thread.status,
         openedAt: lane.openedAt,
         mergedAt: lane.collapsedAt,
@@ -41,6 +43,7 @@ export function sameLane(left: ThreadLane, right: ThreadLane): boolean {
     left.threadId === right.threadId &&
     left.title === right.title &&
     left.open === right.open &&
+    left.merged === right.merged &&
     left.status === right.status &&
     left.openedAt === right.openedAt &&
     left.mergedAt === right.mergedAt

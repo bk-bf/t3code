@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import { AssistantCitation } from "./assistantCitations.ts";
-import { IsoDateTime, MessageId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, MessageId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const USER_TASK_TITLE_MAX_LENGTH = 200;
 export const USER_TASK_MAX_OPEN = 20;
@@ -15,6 +15,7 @@ export const UserTaskPassage = Schema.Struct({
   end: AssistantCitation.fields.end,
   prefix: AssistantCitation.fields.prefix,
   suffix: AssistantCitation.fields.suffix,
+  laneThreadId: Schema.optional(ThreadId),
 });
 export type UserTaskPassage = typeof UserTaskPassage.Type;
 
