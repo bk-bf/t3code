@@ -135,6 +135,12 @@ export type LaneEvent = LaneEventIds &
         readonly queuedToDeliveredMs: number;
       }
     | { readonly event: "collapse_restored"; readonly throughRunOrdinal: number }
+    | { readonly event: "collapse_kept"; readonly throughRunOrdinal: number }
+    | {
+        readonly event: "collapse_dropped";
+        readonly throughRunOrdinal: number;
+        readonly messageCount: number;
+      }
     | { readonly event: "slow_step"; readonly step: "route" | "sync"; readonly durationMs: number }
     | {
         readonly event: "turn_started";

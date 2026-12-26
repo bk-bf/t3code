@@ -2,6 +2,7 @@ import type { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 
 import type { LaneEvent } from "./laneEvents.ts";
+import type { RoutineTurn } from "./routineTurn.ts";
 
 /** Claude Code moves one hook text over about 10,000 characters to a file the agent never opens. */
 const LANE_PART_MAX_CHARS = 9_000;
@@ -14,11 +15,12 @@ export interface LaneMerge {
   readonly messageCount: number;
   /** The lane named work that only the main chat can do. */
   readonly leavesWork: boolean;
+  readonly openedAtMs: number;
   readonly finishedAtMs: number;
   readonly queuedAtMs: number;
 }
 
-export type LaneDeliveryRoute = "tool_step" | "turn_start" | "fresh_context";
+export type LaneDeliveryRoute = "tool_step" | "turn_start";
 
 export interface LaneListener {
   readonly event: (event: LaneEvent) => void;
@@ -27,6 +29,7 @@ export interface LaneListener {
     route: LaneDeliveryRoute,
     handed: { readonly parts: number; readonly characters: number },
   ) => void;
+  readonly dropped: (merge: LaneMerge) => void;
 }
 
 interface QueuedMerge {
@@ -65,6 +68,7 @@ function splitLaneText(text: string, maxChars: number): ReadonlyArray<string> {
 export function makeLaneHub() {
   const queues = new Map<ThreadId, Array<QueuedMerge>>();
   const taken = new Map<ThreadId, number>();
+  const routines = new Map<ThreadId, RoutineTurn>();
   const routedAtMs = new Map<MessageId, number>();
   const routedMessages = new Set<MessageId>();
   const midTurnTakers = new Set<ThreadId>();
@@ -74,6 +78,48 @@ export function makeLaneHub() {
   const notify = (send: (attached: LaneListener) => void) => {
     if (listener !== undefined) send(listener);
     else if (backlog.length < 1_000) backlog.push(send);
+  };
+  const isKept = (merge: LaneMerge) => {
+    const routine = routines.get(merge.parentThreadId);
+    return routine !== undefined && merge.openedAtMs < routine.sessionStartedAtMs;
+  };
+  const reportKept = (merge: LaneMerge) => {
+    if (!isKept(merge)) return;
+    const { laneThreadId, parentThreadId: mainThreadId, throughRunOrdinal } = merge;
+    const mainRunId = routines.get(mainThreadId)!.runId;
+    notify((attached) =>
+      attached.event({
+        event: "collapse_kept",
+        laneThreadId,
+        mainThreadId,
+        mainRunId,
+        throughRunOrdinal,
+      }),
+    );
+  };
+  const ready = (parentThreadId: ThreadId) =>
+    (queues.get(parentThreadId) ?? []).filter(({ merge }) => !isKept(merge));
+  const takeReady = (parentThreadId: ThreadId) => {
+    const entries = ready(parentThreadId);
+    for (const entry of entries) drop(parentThreadId, entry);
+    return entries;
+  };
+  const restorer = (parentThreadId: ThreadId, entries: ReadonlyArray<QueuedMerge>) => {
+    let restored = false;
+    return () => {
+      if (restored) return;
+      restored = true;
+      queues.set(parentThreadId, [...entries, ...(queues.get(parentThreadId) ?? [])]);
+      for (const { merge } of entries)
+        notify((attached) =>
+          attached.event({
+            event: "collapse_restored",
+            laneThreadId: merge.laneThreadId,
+            mainThreadId: merge.parentThreadId,
+            throughRunOrdinal: merge.throughRunOrdinal,
+          }),
+        );
+    };
   };
   const drop = (parentThreadId: ThreadId, entry: QueuedMerge) => {
     const rest = (queues.get(parentThreadId) ?? []).filter((candidate) => candidate !== entry);
@@ -121,13 +167,21 @@ export function makeLaneHub() {
       queues.set(merge.parentThreadId, queue);
       return true;
     },
-    has: (parentThreadId: ThreadId) => queues.has(parentThreadId),
+    startTurn: (parentThreadId: ThreadId, routine: RoutineTurn | undefined) => {
+      const isNew = routines.get(parentThreadId)?.runId !== routine?.runId;
+      if (routine === undefined) routines.delete(parentThreadId);
+      else routines.set(parentThreadId, routine);
+      if (isNew) for (const { merge } of queues.get(parentThreadId) ?? []) reportKept(merge);
+    },
+    isKept,
+    reportKept,
+    has: (parentThreadId: ThreadId) => ready(parentThreadId).length > 0,
     waitingWork: (parentThreadId: ThreadId): LaneMerge | undefined =>
       queues.get(parentThreadId)?.findLast(({ merge }) => merge.leavesWork)?.merge,
     /** One hook answer's worth, for an agent in the middle of a turn. */
     takePart: (parentThreadId: ThreadId): string | undefined => {
       midTurnTakers.add(parentThreadId);
-      const entry = queues.get(parentThreadId)?.[0];
+      const entry = ready(parentThreadId)[0];
       if (entry === undefined) return undefined;
       const text = partText(entry, entry.next);
       entry.handed += entry.parts[entry.next]!.length;
@@ -144,11 +198,9 @@ export function makeLaneHub() {
       return text;
     },
     /** Everything left, for the start of a turn, which can still fail. */
-    takeAll: (parentThreadId: ThreadId, route: LaneDeliveryRoute): LaneTake | undefined => {
-      const entries = queues.get(parentThreadId);
-      if (entries === undefined) return undefined;
-      queues.delete(parentThreadId);
-      let restored = false;
+    takeAll: (parentThreadId: ThreadId): LaneTake | undefined => {
+      const entries = takeReady(parentThreadId);
+      if (entries.length === 0) return undefined;
       return {
         text: entries
           .flatMap((entry) =>
@@ -163,27 +215,25 @@ export function makeLaneHub() {
           for (const entry of entries) {
             const rest = entry.parts.slice(entry.next).reduce((sum, part) => sum + part.length, 0);
             notify((attached) =>
-              attached.delivered(entry.merge, route, {
+              attached.delivered(entry.merge, "turn_start", {
                 parts: entry.parts.length,
                 characters: entry.handed + rest,
               }),
             );
           }
         },
-        restore: () => {
-          if (restored) return;
-          restored = true;
-          queues.set(parentThreadId, [...entries, ...(queues.get(parentThreadId) ?? [])]);
-          for (const { merge } of entries)
-            notify((attached) =>
-              attached.event({
-                event: "collapse_restored",
-                laneThreadId: merge.laneThreadId,
-                mainThreadId: merge.parentThreadId,
-                throughRunOrdinal: merge.throughRunOrdinal,
-              }),
-            );
+        restore: restorer(parentThreadId, entries),
+      };
+    },
+    dropAll: (parentThreadId: ThreadId): LaneTake | undefined => {
+      const entries = takeReady(parentThreadId);
+      if (entries.length === 0) return undefined;
+      return {
+        text: "",
+        delivered: () => {
+          for (const { merge } of entries) notify((attached) => attached.dropped(merge));
         },
+        restore: restorer(parentThreadId, entries),
       };
     },
     attach: (attached: LaneListener) => {

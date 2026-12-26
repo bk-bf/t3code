@@ -43,7 +43,12 @@ import {
   makeLaneEventLog,
   SLOW_LANE_STEP_MS,
 } from "./laneEvents.ts";
-import { isRoutedLaneMessage, LANE_PREFIX, LEFT_WORK_PREFIX } from "./laneRecord.ts";
+import {
+  isRoutedLaneMessage,
+  KEPT_WORK_PREFIX,
+  LANE_PREFIX,
+  LEFT_WORK_PREFIX,
+} from "./laneRecord.ts";
 import { LIVE_RUN_STATUSES } from "./LaneRouter.ts";
 import { LANE_MERGE_ITEM_TYPES, laneMergeText, postAsMessage } from "./laneText.ts";
 import { makeMainChatWatch } from "./mainChatWatch.ts";
@@ -326,12 +331,13 @@ const make = Effect.gen(function* () {
         latestExecutedRun(runs)?.status !== "completed"
       )
         return;
-      const key = `${merge.laneThreadId}:${merge.throughRunOrdinal}`;
+      const prefix = hub.isKept(merge) ? KEPT_WORK_PREFIX : LEFT_WORK_PREFIX;
+      const messageId = MessageId.make(`${prefix}${merge.laneThreadId}:${merge.throughRunOrdinal}`);
       yield* engine.dispatch({
         type: "message.dispatch",
-        commandId: CommandId.make(`server:lane-left:${key}`),
+        commandId: CommandId.make(messageId.replace(/^message/, "server")),
         threadId: parentThreadId,
-        messageId: MessageId.make(`${LEFT_WORK_PREFIX}${key}`),
+        messageId,
         text: "You finished before you got to what a lane left for you. Do now what the merged lane names after `Left for the main chat:`.",
         notification: {
           source: { kind: "system" },
@@ -385,18 +391,18 @@ const make = Effect.gen(function* () {
     const now = ms(yield* DateTime.now);
     const last = merged.at(-1)!;
     const finishedAtMs = last.completedAt === null ? now : ms(last.completedAt);
-    if (
-      hub.put({
-        laneThreadId: lane.id,
-        parentThreadId,
-        throughRunOrdinal,
-        text,
-        messageCount,
-        leavesWork,
-        finishedAtMs,
-        queuedAtMs: now,
-      })
-    ) {
+    const merge = {
+      laneThreadId: lane.id,
+      parentThreadId,
+      throughRunOrdinal,
+      text,
+      messageCount,
+      leavesWork,
+      openedAtMs: ms(lane.createdAt),
+      finishedAtMs,
+      queuedAtMs: now,
+    };
+    if (hub.put(merge)) {
       hub.record({
         ...ids(lane, last),
         event: "collapse_queued",
@@ -413,6 +419,7 @@ const make = Effect.gen(function* () {
           text,
         })),
       });
+      hub.reportKept(merge);
       slowestCopyMs.delete(lane.id);
     }
     yield* wakeForLeftWork(parentThreadId);
@@ -732,6 +739,22 @@ const make = Effect.gen(function* () {
                   route,
                   finishToDeliveredMs: Math.max(0, ms(now) - merge.finishedAtMs),
                   queuedToDeliveredMs: Math.max(0, ms(now) - merge.queuedAtMs),
+                });
+                yield* release(merge.laneThreadId);
+              }),
+            );
+          },
+          dropped: (merge) => {
+            Queue.offerUnsafe(
+              outputs,
+              Effect.gen(function* () {
+                yield* confirmDelivery(merge.laneThreadId, merge.throughRunOrdinal);
+                yield* write(yield* DateTime.now, {
+                  event: "collapse_dropped",
+                  laneThreadId: merge.laneThreadId,
+                  mainThreadId: merge.parentThreadId,
+                  throughRunOrdinal: merge.throughRunOrdinal,
+                  messageCount: merge.messageCount,
                 });
                 yield* release(merge.laneThreadId);
               }),

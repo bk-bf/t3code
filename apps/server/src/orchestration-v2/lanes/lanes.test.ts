@@ -7,6 +7,7 @@ import {
   MessageId,
   ProjectId,
   ProviderThreadId,
+  ScheduledTaskId,
   TurnItemId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
@@ -1031,6 +1032,154 @@ it.effect("a turn the provider started itself leaves a lane waiting for the next
       (yield* delivered).map((event) => [event.laneThreadId, event.route]),
       [[lane, "turn_start"]],
     );
+  }).pipe(Effect.scoped),
+);
+
+const routine = {
+  scheduledTaskId: ScheduledTaskId.make("nightly"),
+  freshContext: true,
+  createdBy: "agent",
+  creationSource: "server",
+} as const;
+
+const mainRunIs = (
+  test: Effect.Success<ReturnType<typeof setup>>,
+  ordinal: number,
+  status: "running" | "completed",
+) =>
+  test.until(
+    (event) =>
+      event.type === "run.updated" &&
+      event.threadId === mainId &&
+      event.payload.ordinal === ordinal &&
+      event.payload.status === status,
+  );
+
+const mainTurns = (test: Effect.Success<ReturnType<typeof setup>>) =>
+  Effect.map(Ref.get(test.captured), (turns) => turns.filter((turn) => turn.threadId === mainId));
+
+const outcomes = (test: Effect.Success<ReturnType<typeof setup>>) =>
+  Effect.map(test.events, (events) =>
+    events.flatMap((event) =>
+      event.event === "collapse_delivered" ||
+      event.event === "collapse_kept" ||
+      event.event === "collapse_dropped"
+        ? [[event.event, event.laneThreadId, event.route]]
+        : [],
+    ),
+  );
+
+it.effect("a merge that waits when a routine starts reaches the main agent's next own turn", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    const lane = test.lane("first");
+    yield* test.send("first");
+    yield* test.turnRunning(lane);
+    yield* test.endTurn("build");
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+
+    yield* test.send("second", routine);
+    yield* mainRunIs(test, 2, "running");
+    yield* test.until(
+      (event) =>
+        event.type === "provider-turn.updated" &&
+        event.threadId === mainId &&
+        event.payload.ordinal === 2 &&
+        event.payload.status === "running",
+    );
+    assert.isUndefined(test.takeContext(mainId));
+    yield* test.release("second");
+    yield* mainRunIs(test, 2, "completed");
+    yield* test.send("next");
+    yield* mainRunIs(test, 3, "completed");
+    yield* test.laneWas("first", "delivered");
+
+    const turns = yield* mainTurns(test);
+    assert.deepEqual(
+      turns.map((turn) => turn.text.includes("Answer to first")),
+      [false, false, true],
+    );
+    assert.equal(turns[2]?.providerThreadId, turns[0]?.providerThreadId);
+    assert.deepEqual(yield* outcomes(test), [
+      ["collapse_kept", lane, undefined],
+      ["collapse_delivered", lane, "turn_start"],
+    ]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a merge that waits at a /clear is dropped and says so", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    yield* test.send("first");
+    yield* test.turnRunning(test.lane("first"));
+    yield* test.endTurn("build");
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+
+    yield* test.send("start over", { freshContext: true });
+    yield* mainRunIs(test, 2, "completed");
+    yield* test.laneWas("first", "delivered");
+    yield* test.send("next");
+    yield* mainRunIs(test, 3, "completed");
+
+    assert.isFalse((yield* mainTurns(test)).some((turn) => turn.text.includes("Answer to first")));
+    assert.deepEqual(yield* outcomes(test), [["collapse_dropped", test.lane("first"), undefined]]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a routine takes the lane opened out of its own turn and leaves an older one", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    const older = test.lane("first");
+    const own = test.lane("quick");
+    yield* test.send("second", routine);
+    yield* test.send("first");
+    yield* test.turnRunning(older);
+    yield* test.endTurn("build");
+    yield* mainRunIs(test, 2, "running");
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+    yield* test.send("quick");
+    yield* test.laneWas("quick", "collapsed");
+
+    const taken = takeAll(() => test.takeContext(mainId)).join("");
+    assert.include(taken, "Answer to quick");
+    assert.notInclude(taken, "Answer to first");
+    yield* test.laneWas("quick", "delivered");
+    yield* test.release("second");
+    yield* mainRunIs(test, 2, "completed");
+    yield* test.send("next");
+    yield* test.laneWas("first", "delivered");
+    assert.include((yield* mainTurns(test)).at(-1)?.text, "Answer to first");
+    assert.deepEqual(yield* outcomes(test), [
+      ["collapse_kept", older, undefined],
+      ["collapse_delivered", own, "tool_step"],
+      ["collapse_delivered", older, "turn_start"],
+    ]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("work left by a lane that a routine passed by wakes the main agent's own session", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    test.replies.set("first", LEFT);
+    yield* test.send("first");
+    yield* test.turnRunning(test.lane("first"));
+    yield* test.endTurn("build");
+    yield* test.send("second", routine);
+    yield* mainRunIs(test, 2, "running");
+    yield* test.release("first");
+    yield* test.laneWas("first", "collapsed");
+    yield* test.release("second");
+    yield* mainRunIs(test, 3, "completed");
+
+    const turns = yield* mainTurns(test);
+    assert.include(turns[2]?.text, "rename `x` in a.ts");
+    assert.equal(turns[2]?.providerThreadId, turns[0]?.providerThreadId);
+    assert.notEqual(turns[1]?.providerThreadId, turns[0]?.providerThreadId);
+    yield* test.idle;
+    assert.equal((yield* test.main).runs.length, 3);
   }).pipe(Effect.scoped),
 );
 
