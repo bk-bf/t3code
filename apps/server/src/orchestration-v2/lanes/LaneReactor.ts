@@ -69,14 +69,29 @@ const isDone = (item: LaneMessage) =>
 
 const doneAtMs = (item: LaneMessage) => ms(item.completedAt ?? item.updatedAt);
 
-const inTimeOrder = (items: ReadonlyArray<OrchestrationV2TurnItem>) => {
-  const times = items.flatMap((item) => {
-    if (item.startedAt === null) return [];
-    const wasRead = item.type === "user_message" && item.status === "completed";
-    return [wasRead ? doneAtMs(item) : ms(item.startedAt)];
+type TimeSpan = readonly [earliest: number, latest: number];
+
+const fitsTimeOrder = (spans: ReadonlyArray<TimeSpan>) => {
+  let reached = Number.NEGATIVE_INFINITY;
+  return spans.every(([earliest, latest]) => {
+    reached = Math.max(reached, earliest);
+    return reached <= latest;
   });
-  return times.every((time, index) => index === 0 || times[index - 1]! <= time);
 };
+
+const sentToRead = (item: LaneMessage): TimeSpan => [
+  ms(item.startedAt ?? item.completedAt ?? item.updatedAt),
+  doneAtMs(item),
+];
+
+const inTimeOrder = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
+  fitsTimeOrder(
+    items.flatMap((item): ReadonlyArray<TimeSpan> => {
+      if (item.startedAt === null) return [];
+      if (item.type === "user_message" && item.status === "completed") return [sentToRead(item)];
+      return [[ms(item.startedAt), ms(item.startedAt)]];
+    }),
+  );
 
 const copyIdOf = (item: LaneMessage) => TurnItemId.make(`lane-copy:${item.id}`);
 
@@ -257,14 +272,13 @@ const make = Effect.gen(function* () {
       messageRunIds: input.runIds,
       messageRoles: ["user", "assistant"],
     });
-    const ordinals: Array<number> = [];
+    const copies: Array<{ readonly ordinal: number; readonly span: TimeSpan }> = [];
     let uncopiedMessageCount = 0;
     const posts = input.items.filter((item) => item.type === "dynamic_tool").map(postAsMessage);
     const done = input.items
       .map(postAsMessage)
       .filter(isLaneMessage)
-      .filter(isDone)
-      .toSorted((left, right) => doneAtMs(left) - doneAtMs(right));
+      .filter(isDone);
     for (const item of done) {
       const row = yield* projections.getTurnItem({
         threadId: input.parentThreadId,
@@ -275,7 +289,13 @@ const make = Effect.gen(function* () {
           : copyIdOf(item),
       });
       if (row === null) uncopiedMessageCount++;
-      else ordinals.push(row.ordinal);
+      else {
+        copies.push({
+          ordinal: row.ordinal,
+          span:
+            item.type === "user_message" ? sentToRead(item) : [doneAtMs(item), doneAtMs(item)],
+        });
+      }
     }
     return {
       missingMessageCount: [
@@ -286,7 +306,9 @@ const make = Effect.gen(function* () {
         ...posts.filter(isLaneMessage),
       ].filter(({ text }) => text.trim() !== "" && !input.text.includes(text)).length,
       uncopiedMessageCount,
-      copiesInOrder: ordinals.every((ordinal, at) => at === 0 || ordinals[at - 1]! < ordinal),
+      copiesInOrder: fitsTimeOrder(
+        copies.toSorted((left, right) => left.ordinal - right.ordinal).map(({ span }) => span),
+      ),
       slowestCopyMs: slowestCopyMs.get(input.laneThreadId) ?? 0,
     };
   });
