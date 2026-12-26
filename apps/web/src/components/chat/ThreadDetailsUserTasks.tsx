@@ -2,7 +2,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { USER_TASK_TITLE_MAX_LENGTH } from "@t3tools/contracts";
+import { USER_TASK_TITLE_MAX_LENGTH } from "@t3tools/contracts/userTasks";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { UserTask } from "@t3tools/contracts/userTasks";
