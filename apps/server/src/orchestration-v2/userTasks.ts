@@ -1,12 +1,12 @@
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import {
   type AnsweredUserTask,
   isOpenUserTask,
-  type MessageId,
   openUserTaskCount,
   USER_TASK_MAX_OPEN,
   type UserTask,
   type UserTaskChange,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/userTasks";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";

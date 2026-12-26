@@ -540,7 +540,7 @@ const withV = (version: string) => (version.startsWith("v") ? version : `v${vers
  * switch; the ACP session checks the model against the catalog the agent advertises after applying
  * it. Other drivers hand an unknown slug straight to their CLI, so they keep the up-front refusal.
  */
-export const modelCatalogSwitchedByOptions = (
+const modelCatalogSwitchedByOptions = (
   provider: ServerProvider,
   model: string,
   options: ReadonlyArray<ProviderOptionSelection> | undefined,
@@ -568,7 +568,7 @@ export const modelCatalogSwitchedByOptions = (
 };
 
 /** A provider that lists no models accepts any slug. */
-export const requireAdvertisedModel = (provider: ServerProvider, model: string) => {
+const requireAdvertisedModel = (provider: ServerProvider, model: string) => {
   if (provider.models.length === 0 || advertisedModel(provider, model) !== undefined) {
     return Effect.void;
   }
@@ -686,7 +686,7 @@ function invalidOptionSelections(
 }
 
 /** Validate and normalize requested options against the model's advertised option descriptors. */
-export const validateModelOptions = (
+const validateModelOptions = (
   provider: ServerProvider,
   model: string,
   options: ReadonlyArray<ProviderOptionSelection> | undefined,

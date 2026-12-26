@@ -1,14 +1,16 @@
 import {
   CommandId,
   type MessageId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2Run,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2TurnItem,
   type RunId,
   type ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2Run,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

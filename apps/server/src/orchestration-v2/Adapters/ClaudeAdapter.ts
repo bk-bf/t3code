@@ -17991,7 +17991,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               next.add(turnInput.providerTurnId);
               return next;
             });
-            if (turnInput.requestRuntimeRestart === true) stoppedTurns.add(turnInput.providerTurnId);
+            if (turnInput.requestRuntimeRestart === true)
+              stoppedTurns.add(turnInput.providerTurnId);
             const isClosed = Deferred.isDone(existing.closed).pipe(
               Effect.map((closed) => closed || existing.streamEnded),
             );
@@ -19670,8 +19671,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       sourceNativeThreadId,
                       recordedCursor,
                       transcriptRead,
-                    )) ??
-                    recordedCursor);
+                    )) ?? recordedCursor);
               // A moved project still has its transcript under the original cwd.
               // Let the SDK find the session by ID within this Claude home.
               const start =

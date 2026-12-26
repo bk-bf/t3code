@@ -4,15 +4,15 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
-  type OrchestrationV2ServerCommand,
   ProjectId,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
   TurnItemId,
-  type UserTask,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UserTask } from "@t3tools/contracts/userTasks";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import * as Quiescence from "@t3tools/shared/Quiescence";
@@ -27,7 +27,8 @@ import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import {
   type CapturedTurn,
