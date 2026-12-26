@@ -1,10 +1,8 @@
+import type { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  MessageId,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { makeAsyncRotatingFileSink } from "@t3tools/shared/logging";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

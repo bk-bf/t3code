@@ -1,4 +1,4 @@
-import type { MessageId, ThreadId } from "@t3tools/contracts";
+import type { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 
 import type { LaneEvent } from "./laneEvents.ts";

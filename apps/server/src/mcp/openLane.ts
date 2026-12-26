@@ -1,4 +1,5 @@
-import { MessageId, OrchestratorMcpFailure, ThreadId } from "@t3tools/contracts";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 
 import { firstLineTitle } from "./firstLineTitle.ts";

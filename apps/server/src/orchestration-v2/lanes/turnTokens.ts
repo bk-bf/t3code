@@ -1,9 +1,8 @@
+import type { RunAttemptId, RunId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
-  RunAttemptId,
-  RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 
 import type { ProjectionStoreV2Shape } from "../ProjectionStore.ts";

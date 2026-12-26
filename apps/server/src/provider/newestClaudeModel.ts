@@ -1,9 +1,6 @@
-import {
-  type ModelSelection,
-  ProviderDriverKind,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
 

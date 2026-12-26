@@ -1,12 +1,7 @@
-import {
-  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
-  MessageId,
-  OrchestratorMcpFailure,
-  type ThreadId,
-  type UserTask,
-  type UserTaskChange,
-  type UserTaskPassage,
-} from "@t3tools/contracts";
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
+import { MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { UserTask, UserTaskChange, UserTaskPassage } from "@t3tools/contracts/userTasks";
 import {
   createAssistantTextSelector,
   findPassages,

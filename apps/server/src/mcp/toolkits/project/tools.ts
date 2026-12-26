@@ -5,7 +5,6 @@ import {
   NonNegativeInt,
   TrimmedNonEmptyString,
   ThreadId,
-  ThreadGroup,
   RunId,
   ProjectId,
 } from "@t3tools/contracts/baseSchemas";
@@ -14,6 +13,7 @@ import {
   OrchestrationV2DelegatedFrom,
   OrchestrationV2WorkflowOrigin,
   OrchestrationV2RunStatus,
+  ThreadGroup,
 } from "@t3tools/contracts/orchestrationV2";
 import {
   clampedPositiveInt,
