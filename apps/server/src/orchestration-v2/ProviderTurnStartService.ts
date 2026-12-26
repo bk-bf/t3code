@@ -118,6 +118,7 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import { LaneHub, type LaneTake } from "./lanes/LaneHub.ts";
+import { routineTurn } from "./lanes/routineTurn.ts";
 import {
   isRestartNoteContinuation,
   pendingRestartCancelledBackgroundWork,
@@ -3157,6 +3158,8 @@ export const layer: Layer.Layer<
             (hasFullSummary || isForkHistoryOfRewoundRun(handoff)) && !deliveredToTarget(handoff),
         );
       };
+      const routine = routineTurn(run, providerThread, projection);
+      laneHub.startTurn(projection.thread.id, routine);
       const carriesPendingContext =
         effectiveHandoffs.length > 0 ||
         retryHandoff.handoffs.length > 0 ||
@@ -3479,11 +3482,10 @@ export const layer: Layer.Layer<
           laneMerges =
             compact || slashCommand || ProviderAdapter.isProviderStartedTurn(turnInput.message)
               ? undefined
-              : laneHub.takeAll(
-                  projection.thread.id,
-                  run.freshContext === true ? "fresh_context" : "turn_start",
-                );
-          const laneContext = run.freshContext === true ? "" : (laneMerges?.text ?? "");
+              : run.freshContext === true && routine === undefined
+                ? laneHub.dropAll(projection.thread.id)
+                : laneHub.takeAll(projection.thread.id);
+          const laneContext = laneMerges?.text ?? "";
           const context = [delivery.context, sideChatContext, laneContext, turnContext]
             .filter((part) => part !== "")
             .join("\n\n");

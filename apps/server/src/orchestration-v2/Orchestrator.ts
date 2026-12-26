@@ -134,7 +134,7 @@ import {
 } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
 import { LaneHub } from "./lanes/LaneHub.ts";
-import { changeLane } from "./lanes/laneRecord.ts";
+import { changeLane, KEPT_WORK_PREFIX } from "./lanes/laneRecord.ts";
 import { LANE_REFUSAL } from "./lanes/laneText.ts";
 import {
   laneParentRow,
@@ -1910,9 +1910,13 @@ function dispatchProviderThread(
     "notification" | "delegatedCompletion" | "askingProviderThreadId"
   > &
     Pick<OrchestrationV2Run, "manualContinuationOfRunId" | "usageLimitContinuationOfRunId">,
+  messageId: MessageId,
   freshContext: boolean,
 ): OrchestrationV2ProviderThread | undefined {
-  if (freshContext || message.notification !== undefined) {
+  if (
+    freshContext ||
+    (message.notification !== undefined && !messageId.startsWith(KEPT_WORK_PREFIX))
+  ) {
     return projection.providerThreads.find(
       (candidate) => candidate.id === projection.thread.activeProviderThreadId,
     );
@@ -3393,6 +3397,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           manualContinuationOfRunId: queuedRun.manualContinuationOfRunId,
           usageLimitContinuationOfRunId: queuedRun.usageLimitContinuationOfRunId,
         },
+        queuedMessage.id,
         freshContext,
       );
       const contextBoundary = freshContext ? ordinal : contextBoundaryOrdinal(projection);
@@ -9001,7 +9006,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) ||
         [
           askingSession ??
-            dispatchProviderThread(projection, command, command.freshContext === true),
+            dispatchProviderThread(
+              projection,
+              command,
+              command.messageId,
+              command.freshContext === true,
+            ),
           projection.providerThreads.find(
             (candidate) => candidate.id === projection.thread.activeProviderThreadId,
           ),
@@ -9855,7 +9865,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // The session was checked above; the projection may have been read again since.
     const activeProviderThread =
       askingProviderThreadId === undefined
-        ? dispatchProviderThread(projection, { ...command, delegatedCompletion }, freshContext)
+        ? dispatchProviderThread(
+            projection,
+            { ...command, delegatedCompletion },
+            command.messageId,
+            freshContext,
+          )
         : projection.providerThreads.find((candidate) => candidate.id === askingProviderThreadId);
     const activeRun = projection.runs.find(isActiveRun);
     // Messages after failed or stopped worktree setup must wait for a worktree,
