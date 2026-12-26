@@ -274,6 +274,13 @@ const server = Effect.fn("userTaskTest.server")(function* (
         Stream.runHead,
         Effect.andThen(reactions.awaitIdle),
       ),
+      mainChatTexts: threads
+        .getThreadProjection(threadId)
+        .pipe(
+          Effect.map(({ turnItems }) =>
+            turnItems.flatMap((item) => (item.type === "assistant_message" ? [item.text] : [])),
+          ),
+        ),
       inMainChat: (messageId: string) =>
         orchestrator.streamDomainEventsFrom(0).pipe(
           Stream.filterMap((event) =>
@@ -543,7 +550,7 @@ it.live("a lane's task waits on the main chat, and an answer in the lane closes 
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.live("a task on what a lane posted opens in the main chat, which holds the post once", () =>
+it.live("a task on what a lane posted names the lane, and the merge brings the post once", () =>
   Effect.gen(function* () {
     const test = yield* server(yield* database, { lanesEnabled: true, mergesLanes: true });
     yield* test.start;
@@ -557,21 +564,23 @@ it.live("a task on what a lane posted opens in the main chat, which holds the po
     assert.isFalse(added.failed, added.text);
 
     const [task] = yield* test.tasks;
-    const copy = yield* test.inMainChat(task!.passage.messageId);
-    assert.strictEqual(copy.text, explanation);
-    assert.deepEqual(copy.lane, { threadId: laneId });
+    assert.strictEqual(task!.passage.laneThreadId, laneId);
+    assert.notInclude(yield* test.mainChatTexts, explanation);
     for (const [quote, caller] of [
       ["The new one keeps a week.", laneId],
       ["Unrelated closing words.", threadId],
     ] as const) {
       const again = yield* add(quote, caller);
-      assert.isFalse(again.failed, again.text);
+      assert.strictEqual(again.failed, caller === threadId, again.text);
     }
 
     yield* test.release;
     yield* test.ended(inLane, "completed");
     yield* test.ended(MessageId.make("message:work"), "completed");
     yield* test.laneCollapsed;
+    const copy = yield* test.inMainChat(task!.passage.messageId);
+    assert.strictEqual(copy.text, explanation);
+    assert.deepEqual(copy.lane, { threadId: laneId });
     yield* test.ask("next");
     const told = (yield* test.turns).at(-1)!.text;
     assert.strictEqual(told.split(explanation).length - 1, 1);
