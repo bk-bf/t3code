@@ -11,6 +11,7 @@ import {
   offerablePromptSuggestion,
 } from "@t3tools/provider-core/server/promptSuggestion";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
+import { claudeAfterToolHooks, claudeSettingsFor, makeClaudeLaneStart } from "./claudeLaneStart.ts";
 import { claudeTurnContextHooks } from "./claudeTurnContextHooks.ts";
 import { LANE_INSTRUCTIONS } from "../lanes/laneText.ts";
 import {
@@ -40,11 +41,9 @@ import {
 } from "./claudeAutoMemoryRollback.ts";
 import {
   CLAUDE_COMPACTION_TITLE,
-  claudeCachedForkPoint,
   claudeCompactionCutPoint,
   claudeCopyOf,
   claudeCursorInTranscript,
-  claudeCompactedForkPoint,
   claudeTranscriptLines,
   claudeTranscriptReader,
   type ClaudeTranscriptReadOptions,
@@ -390,10 +389,6 @@ const CLAUDE_BACKGROUND_COMPACTION_TIMEOUT = "20 minutes";
 function isClaudeEnvTruthy(value: string | undefined): boolean {
   return value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 }
-
-const CLAUDE_LARGEST_AUTO_COMPACT_WINDOW = "1000000";
-
-const CLAUDE_LANE_START_TOKENS = 40_000;
 
 function claudeAutoCompactThreshold(autoCompactWindow: string, maxTokens: number | null) {
   const windowTokens = Number(autoCompactWindow);
@@ -3269,12 +3264,7 @@ export function makeClaudeQueryOptions(input: {
                 }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
-            ...(input.afterToolHooks === undefined
-              ? {}
-              : {
-                  PostToolUse: [{ hooks: [...input.afterToolHooks] }],
-                  PostToolUseFailure: [{ hooks: [...input.afterToolHooks] }],
-                }),
+            ...claudeAfterToolHooks(input.afterToolHooks),
           },
         }
       : {}),
@@ -16918,13 +16908,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
-            settings:
-              turnInput.appThread.lineage.lane === undefined
-                ? adapterOptions.settings
-                : {
-                    ...adapterOptions.settings,
-                    autoCompactWindow: CLAUDE_LARGEST_AUTO_COMPACT_WINDOW,
-                  },
+            settings: claudeSettingsFor(turnInput.appThread, adapterOptions.settings),
             promptSuggestions,
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
@@ -18441,14 +18425,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const resolveCopiedCursor: (
           nativeThreadId: string,
           cursor: string,
-          transcriptRead?: ReturnType<typeof readTranscript>,
           visited?: ReadonlySet<string>,
+          transcriptRead?: ReturnType<typeof readTranscript>,
         ) => Effect.Effect<string | undefined> = Effect.fn("ClaudeAdapter.resolveCopiedCursor")(
           function* (
             nativeThreadId: string,
             cursor: string,
-            transcriptRead = readTranscript(nativeThreadId),
             visited = new Set<string>(),
+            transcriptRead = readTranscript(nativeThreadId),
           ) {
             if (visited.has(nativeThreadId)) return undefined;
             const seen = new Set(visited).add(nativeThreadId);
@@ -18457,7 +18441,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const found = claudeCursorInTranscript(transcript.entries, cursor);
             if (found.uuid !== undefined) return found.uuid;
             for (const source of found.sources) {
-              const sourceCursor = yield* resolveCopiedCursor(source, cursor, undefined, seen);
+              const sourceCursor = yield* resolveCopiedCursor(source, cursor, seen);
               const copy =
                 sourceCursor === undefined
                   ? undefined
@@ -18469,60 +18453,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           Effect.orElseSucceed(() => undefined),
         );
 
-        const laneCopyIsTooLarge = (forkInput: ProviderAdapter.ProviderAdapterForkThreadInput) => {
-          const selection = forkInput.modelSelection ?? input.modelSelection;
-          const window =
-            claudeReportedContextWindow(
-              reportedContextWindows,
-              compileClaudeModelSelection(selection, modelCatalog).apiModelId,
-            ) ?? claudeContextWindow(selection);
-          const copied = forkInput.sourceProviderTurns?.find(
-            (turn) => turn.id === forkInput.providerTurnId,
-          )?.tokenUsage?.usedTokens;
-          return (
-            window !== null &&
-            copied !== undefined &&
-            copied + CLAUDE_LANE_START_TOKENS >= window - CLAUDE_AUTO_COMPACT_RESERVE_TOKENS
-          );
-        };
-
-        const compactedLaneStart = Effect.fn("ClaudeAdapter.compactedLaneStart")(function* (
-          sourceNativeThreadId: string,
-          upToMessageId: string | undefined,
-          prepared: ProviderAdapter.ProviderAdapterPreparedCompaction | undefined,
-          transcriptRead: ReturnType<typeof readTranscript>,
-        ) {
-          const transcript =
-            upToMessageId === undefined
-              ? undefined
-              : yield* transcriptRead.pipe(Effect.orElseSucceed(() => undefined));
-          const compacted =
-            transcript === undefined
-              ? undefined
-              : claudeCompactedForkPoint(transcript.entries, upToMessageId!);
-          if (compacted !== undefined)
-            return { sessionId: sourceNativeThreadId, upToMessageId: compacted };
-          return prepared?.sourceNativeThreadId === sourceNativeThreadId
-            ? { sessionId: prepared.nativeThreadId }
-            : undefined;
-        });
-
-        const cachedLaneStart = Effect.fn("ClaudeAdapter.cachedLaneStart")(function* (
-          source: OrchestrationV2ProviderThread,
-          sourceNativeThreadId: string,
-          upToMessageId: string | undefined,
-          transcriptRead: ReturnType<typeof readTranscript>,
-        ) {
-          if (upToMessageId === undefined || source.nativeConversationHeadRef !== null)
-            return undefined;
-          const transcript = yield* transcriptRead.pipe(Effect.orElseSucceed(() => undefined));
-          const cached =
-            transcript === undefined
-              ? undefined
-              : claudeCachedForkPoint(transcript.entries, upToMessageId);
-          return cached === undefined
-            ? undefined
-            : { sessionId: sourceNativeThreadId, upToMessageId: cached };
+        const laneStart = makeClaudeLaneStart({
+          sessionSelection: input.modelSelection,
+          reportedContextWindows,
+          modelCatalog: () => modelCatalog,
+          contextWindow: claudeContextWindow,
+          autoCompactReserveTokens: CLAUDE_AUTO_COMPACT_RESERVE_TOKENS,
         });
 
         const discardPreparedCompaction = Effect.fn("ClaudeAdapter.discardPreparedCompaction")(
@@ -19670,35 +19606,22 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   : ((yield* resolveCopiedCursor(
                       sourceNativeThreadId,
                       recordedCursor,
+                      undefined,
                       transcriptRead,
                     )) ?? recordedCursor);
               // A moved project still has its transcript under the original cwd.
               // Let the SDK find the session by ID within this Claude home.
-              const start =
-                forkInput.lane === undefined
-                  ? undefined
-                  : laneCopyIsTooLarge(forkInput)
-                    ? yield* compactedLaneStart(
-                        sourceNativeThreadId,
-                        upToMessageId,
-                        forkInput.lane.prepared,
-                        transcriptRead,
-                      )
-                    : yield* cachedLaneStart(
-                        forkInput.sourceProviderThread,
-                        sourceNativeThreadId,
-                        upToMessageId,
-                        transcriptRead,
-                      );
-              const { sessionId, ...forkOptions }: ForkSessionOptions & { sessionId: string } =
-                start ?? {
-                  sessionId: sourceNativeThreadId,
-                  ...(upToMessageId === undefined ? {} : { upToMessageId }),
-                };
+              const forkOptions: ForkSessionOptions =
+                upToMessageId === undefined ? {} : { upToMessageId };
               const forked = yield* queryRunner.forkSession({
-                sessionId,
+                sessionId: sourceNativeThreadId,
                 options: forkOptions,
-                sinceCompaction: forkInput.lane !== undefined,
+                ...(yield* laneStart(
+                  forkInput,
+                  sourceNativeThreadId,
+                  upToMessageId,
+                  transcriptRead,
+                )),
                 environment: adapterOptions.environment,
                 threadId: forkInput.targetThreadId,
                 providerSessionId: input.providerSessionId,

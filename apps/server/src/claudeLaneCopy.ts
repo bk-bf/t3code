@@ -6,6 +6,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 
+import { forkSession, getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
+import * as Schema from "effect/Schema";
+
 import { field } from "./orchestration-v2/unknownField.ts";
 
 const CHAIN_TYPES: ReadonlySet<unknown> = new Set([
@@ -140,7 +143,7 @@ async function findTranscript(configDir: string, sessionId: string) {
   return found.length === 1 ? found[0] : undefined;
 }
 
-export async function copySinceCompaction<A extends { readonly sessionId: string }>(
+async function copySinceCompaction<A extends { readonly sessionId: string }>(
   input: { readonly sessionId: string; readonly upToMessageId?: string },
   fork: () => Promise<A>,
 ): Promise<A | undefined> {
@@ -173,4 +176,36 @@ export async function copySinceCompaction<A extends { readonly sessionId: string
     else process.env.CLAUDE_CONFIG_DIR = configured;
     if (isolated !== undefined) await NodeFSP.rm(isolated, { recursive: true, force: true });
   }
+}
+
+const decodeLaneOptions = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      dir: Schema.optionalKey(Schema.String),
+      upToMessageId: Schema.optionalKey(Schema.String),
+      title: Schema.optionalKey(Schema.String),
+      sinceCompaction: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+);
+
+/** Copies a session for a lane, from its last compaction on. False: the caller copies all of it. */
+export async function writeLaneCopy(
+  method: string | undefined,
+  sessionId: string,
+  rawOptions: string | undefined,
+): Promise<boolean> {
+  if (method !== "forkSession") return false;
+  const { sinceCompaction: isLane, ...options } = decodeLaneOptions(rawOptions ?? "{}");
+  if (isLane !== true) return false;
+  const copy = await copySinceCompaction({ ...options, sessionId }, async () => {
+    const forked = await forkSession(sessionId, options);
+    const headMessageId = await getSessionMessages(forked.sessionId, options)
+      .then((messages) => messages.at(-1)?.uuid)
+      .catch(() => undefined);
+    return headMessageId === undefined ? forked : { ...forked, headMessageId };
+  });
+  if (copy === undefined) return false;
+  process.stdout.write(JSON.stringify(copy));
+  return true;
 }

@@ -274,10 +274,10 @@ export class ClaudeAgentSdkQueryRunnerError extends Schema.TaggedError<ClaudeAge
 export interface ClaudeAgentSdkSessionForkInput {
   readonly sessionId: string;
   readonly options: ForkSessionOptions;
-  readonly sinceCompaction?: boolean;
   readonly environment: NodeJS.ProcessEnv;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
+  readonly sinceCompaction?: boolean;
 }
 
 export interface ClaudeAgentSdkSubagentLookupInput {
