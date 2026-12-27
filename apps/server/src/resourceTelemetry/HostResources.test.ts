@@ -16,6 +16,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as Config from "../config.ts";
 import * as HostResources from "./HostResources.ts";
+import * as IoStallHold from "./ioStallHold.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import * as WindowsFixedDrives from "./windowsFixedDrives.ts";
 
@@ -714,11 +715,11 @@ describe("pressure levels", () => {
   });
 
   it("shows a severe disk stall only after it has lasted the hold", () => {
-    const held = HostResources.IO_SEVERE_HOLD_SAMPLES;
-    expect(HostResources.heldIoLevel(held - 1, "severe")).toBe("elevated");
-    expect(HostResources.heldIoLevel(held, "severe")).toBe("severe");
-    expect(HostResources.heldIoLevel(1, "elevated")).toBe("elevated");
-    expect(HostResources.heldIoLevel(0, "none")).toBe("none");
+    const held = IoStallHold.IO_SEVERE_HOLD_SAMPLES;
+    expect(IoStallHold.heldIoLevel(held - 1, "severe")).toBe("elevated");
+    expect(IoStallHold.heldIoLevel(held, "severe")).toBe("severe");
+    expect(IoStallHold.heldIoLevel(1, "elevated")).toBe("elevated");
+    expect(IoStallHold.heldIoLevel(0, "none")).toBe("none");
   });
 
   it("does not say memory is slowing agents while only a job outside T3 stalls at its own limit", () => {
@@ -862,7 +863,7 @@ describe("HostResources pressure on Linux", () => {
   it.effect("shows a severe I/O stall only once it has lasted the hold", () =>
     Effect.gen(function* () {
       const levels: Array<string> = [];
-      for (let sample = 0; sample < HostResources.IO_SEVERE_HOLD_SAMPLES; sample++) {
+      for (let sample = 0; sample < IoStallHold.IO_SEVERE_HOLD_SAMPLES; sample++) {
         yield* TestClock.adjust("5 seconds");
         levels.push((yield* readPressure).io);
       }

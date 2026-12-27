@@ -34,6 +34,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as Config from "../config.ts";
+import { heldIoLevel } from "./ioStallHold.ts";
 import { macAgentUsage } from "./Model.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import { readWindowsFixedDrivesNative, type WindowsFixedDrive } from "./windowsFixedDrives.ts";
@@ -316,8 +317,7 @@ export function nextPressureLevels(
             sample.cpuIdle,
           )
         : previous.cpu;
-  const io =
-    sample.ioFull === null ? previous.io : grade(previous.io, sample.ioFull, 10, IO_SEVERE_FULL);
+  const io = sample.ioFull === null ? previous.io : grade(previous.io, sample.ioFull, 10, 50);
   const disk =
     sample.diskFreeBytes === null || sample.diskTotalBytes === null
       ? previous.disk
@@ -327,13 +327,6 @@ export function nextPressureLevels(
 
 const PRESSURE_INTERVAL = "5 seconds";
 const MAC_MEMORY_WARNING_BYTES = 8 * 1024 ** 3;
-const IO_SEVERE_FULL = 50;
-export const IO_SEVERE_HOLD_SAMPLES = 18;
-
-/** A disk stall earns the warning only after staying severe for the hold. */
-export function heldIoLevel(severeSamples: number, level: HostPressureLevel): HostPressureLevel {
-  return level === "severe" && severeSamples < IO_SEVERE_HOLD_SAMPLES ? "elevated" : level;
-}
 // Sampling stops while nobody listens; after a longer gap a problem may have cleared and returned.
 const EPISODE_GAP_MS = 30_000;
 const MAX_UNREAD_PRESSURE_SAMPLES = 6;

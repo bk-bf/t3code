@@ -1,5 +1,6 @@
 import type { SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { RuntimeTurnState, TurnTokenUsage } from "@t3tools/contracts/providerRuntime";
+import { cacheCounts, type ClaudeModelCounts } from "./claudeCacheCounts.ts";
 
 function finiteNonNegativeInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
@@ -51,13 +52,6 @@ function withEarlierSegmentUsage(
 
 /** Per-model totals from the SDK's `modelUsage`, which grows for the life of one CLI process. */
 export type ClaudeModelLedger = ReadonlyMap<string, ClaudeModelCounts>;
-
-interface ClaudeModelCounts {
-  readonly input: number;
-  readonly output: number;
-  readonly cacheRead: number;
-  readonly cacheWrite: number;
-}
 
 export interface ClaudeLedgerUsage {
   readonly inputTokens: number;
@@ -142,11 +136,6 @@ export function claudeLedgerDelta(
   }
   return { inputTokens, outputTokens, ...cacheCounts(cachedInputTokens, cacheCreationTokens) };
 }
-
-const cacheCounts = (cachedInputTokens: number, cacheCreationTokens: number) => ({
-  ...(cachedInputTokens > 0 ? { cachedInputTokens } : {}),
-  ...(cacheCreationTokens > 0 ? { cacheCreationTokens } : {}),
-});
 
 export function addClaudeLedgerUsage(
   left: ClaudeLedgerUsage | undefined,
