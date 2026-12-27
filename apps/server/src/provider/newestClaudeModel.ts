@@ -1,9 +1,11 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
 
+import type { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import type { ProviderRegistry } from "./ProviderRegistry.ts";
 
 const CLAUDE = ProviderDriverKind.make("claudeAgent");
@@ -58,3 +60,23 @@ export const loadProvidersWithCurrentModels = (
     Effect.ignoreCause,
     Effect.andThen(registry.getProviders),
   );
+
+export const makeNewestModels = (
+  registry: Parameters<typeof loadProvidersWithCurrentModels>[0],
+  threads: Pick<ThreadManagementService["Service"], "getThreadShell">,
+) => {
+  const of = (selection: ModelSelection) =>
+    loadProvidersWithCurrentModels(registry).pipe(
+      Effect.map((providers) => withNewestClaudeModel(providers, selection)),
+    );
+  /** Undefined: the thread's model is still the newest of its family. */
+  const forFreshSession = Effect.fn("ScheduledTaskService.newestFreshSessionSelection")(function* (
+    threadId: ThreadId,
+  ) {
+    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    if (shell === null) return undefined;
+    const newest = yield* of(shell.modelSelection);
+    return newest.model === shell.modelSelection.model ? undefined : newest;
+  });
+  return { of, forFreshSession };
+};

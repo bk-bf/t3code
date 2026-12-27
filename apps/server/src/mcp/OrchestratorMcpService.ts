@@ -164,6 +164,12 @@ import {
 } from "../provider/newestClaudeModel.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import { taskParent } from "./delegatedTaskProject.ts";
+import {
+  makeScheduledTaskModel,
+  requireNewThreadPerRun,
+  scheduledTaskRunsOn,
+} from "./modelSelectionChecks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   callerThread,
@@ -178,7 +184,6 @@ import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
 import {
   interactionModeRank,
-  providerOptionDescriptors,
   refuseAgentModePick,
   resolveInteractionMode,
   resolveRuntimeMode,
@@ -371,12 +376,7 @@ function scheduledTaskSummary(
     freshSession: scheduledTaskThreadMode(task) === "fresh_session",
     // A fresh-session or new-thread task always queues; the stored mode returns with `continue`.
     sendMode: scheduledTaskEffectiveSendMode(task),
-    ...(task.threadId === null
-      ? {
-          modelSelection: withNewestClaudeModel(providers, task.modelSelection),
-          workspaceStrategy: { type: task.workspaceStrategy.type },
-        }
-      : {}),
+    ...scheduledTaskRunsOn(task, providers),
     schedule: task.schedule,
     nextRunAt: task.nextRunAt,
     lastRunStatus:
@@ -540,7 +540,7 @@ const withV = (version: string) => (version.startsWith("v") ? version : `v${vers
  * switch; the ACP session checks the model against the catalog the agent advertises after applying
  * it. Other drivers hand an unknown slug straight to their CLI, so they keep the up-front refusal.
  */
-const modelCatalogSwitchedByOptions = (
+export const modelCatalogSwitchedByOptions = (
   provider: ServerProvider,
   model: string,
   options: ReadonlyArray<ProviderOptionSelection> | undefined,
@@ -568,7 +568,7 @@ const modelCatalogSwitchedByOptions = (
 };
 
 /** A provider that lists no models accepts any slug. */
-const requireAdvertisedModel = (provider: ServerProvider, model: string) => {
+export const requireAdvertisedModel = (provider: ServerProvider, model: string) => {
   if (provider.models.length === 0 || advertisedModel(provider, model) !== undefined) {
     return Effect.void;
   }
@@ -686,7 +686,7 @@ function invalidOptionSelections(
 }
 
 /** Validate and normalize requested options against the model's advertised option descriptors. */
-const validateModelOptions = (
+export const validateModelOptions = (
   provider: ServerProvider,
   model: string,
   options: ReadonlyArray<ProviderOptionSelection> | undefined,
@@ -705,39 +705,6 @@ const validateModelOptions = (
       )
     : Effect.succeed(normalized);
 };
-
-export const validateModelSelection = Effect.fn("mcp.validateModelSelection")(function* (
-  provider: ServerProvider | undefined,
-  requested: ModelSelection,
-  caller: {
-    readonly runtimeMode: RuntimeMode;
-    readonly heldOptions: ReadonlyArray<ProviderOptionSelection> | undefined;
-    readonly savedIn?: Parameters<typeof savedModelOptions>[0] | undefined;
-  },
-): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
-  yield* refuseAgentModePick({
-    callerRuntimeMode: caller.runtimeMode,
-    picked: requested.options,
-    descriptors: providerOptionDescriptors(provider),
-    held: caller.heldOptions,
-  });
-  if (provider === undefined) return requested;
-  const { model } = withNewestClaudeModel([provider], requested);
-  const optionCatalogModel = modelCatalogSwitchedByOptions(provider, model, requested.options);
-  if (optionCatalogModel === undefined) yield* requireAdvertisedModel(provider, model);
-  const savedOptions =
-    requested.options === undefined && caller.savedIn !== undefined
-      ? savedModelOptions(caller.savedIn, provider, model)
-      : undefined;
-  if (savedOptions !== undefined) return { ...requested, model, options: savedOptions };
-  const options = yield* validateModelOptions(
-    provider,
-    model,
-    requested.options,
-    optionCatalogModel,
-  );
-  return { ...requested, model, ...(options === undefined ? {} : { options }) };
-});
 
 function taskStatusForRun(
   run: Pick<OrchestrationV2Run, "status" | "restartCancelledBackgroundWork"> | undefined,
@@ -3026,49 +2993,7 @@ const make = Effect.gen(function* () {
     return task;
   });
 
-  const requireNewThreadPerRun = (
-    threadId: ScheduledTask["threadId"],
-    input: Pick<OrchestratorMcpScheduleTaskInput, "modelSelection" | "workspaceStrategy">,
-  ) =>
-    threadId === null ||
-    (input.modelSelection === undefined && input.workspaceStrategy === undefined)
-      ? Effect.void
-      : Effect.fail(
-          failure(
-            "invalid_request",
-            "A task that posts in a bound thread uses that thread's model and folder. Leave out modelSelection and workspaceStrategy, or pass bindToCurrentThread: false for a new thread per run.",
-          ),
-        );
-
-  const scheduledTaskModel = Effect.fn("OrchestratorMcpService.scheduledTaskModel")(function* (
-    requested: ModelSelection,
-    project: Effect.Success<ReturnType<typeof requireProject>>,
-    caller: Parameters<typeof validateModelSelection>[2],
-  ) {
-    const { instanceId } = requested;
-    const validate = Effect.fnUntraced(function* (providers: ReadonlyArray<ServerProvider>) {
-      const provider = withWorkspaceModels(providers, project.workspaceRoot).find(
-        (candidate) => candidate.instanceId === instanceId,
-      );
-      if (provider === undefined)
-        return yield* failure(
-          "provider_unavailable",
-          `Provider instance ${instanceId} is not registered.`,
-        );
-      const modelSelection = yield* validateModelSelection(provider, requested, caller);
-      const runtimeMode = yield* resolveRuntimeMode(caller.runtimeMode, undefined, {
-        modelSelection,
-        supportedRuntimeModes: provider.supportedRuntimeModes,
-      });
-      return { modelSelection, runtimeMode };
-    });
-    return yield* validate(yield* loadProvidersWithCurrentModels(providerRegistry)).pipe(
-      Effect.catchIf(
-        (error) => error.code === "model_unavailable",
-        () => scanWorkspace(instanceId, project.workspaceRoot).pipe(Effect.flatMap(validate)),
-      ),
-    );
-  });
+  const scheduledTaskModel = makeScheduledTaskModel({ providerRegistry, scanWorkspace });
 
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
@@ -3091,22 +3016,17 @@ const make = Effect.gen(function* () {
         bindToCurrentThread && parent !== undefined ? parent.thread.id : null,
         input,
       );
-      const { modelSelection, runtimeMode } =
-        input.modelSelection === undefined
-          ? {
-              modelSelection: withNewestClaudeModel(
-                yield* loadProviders,
-                parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project)),
-              ),
-              runtimeMode: limits.runtimeMode,
-            }
-          : yield* scheduledTaskModel(input.modelSelection, project, {
-              runtimeMode: limits.runtimeMode,
-              heldOptions:
-                parent?.thread.modelSelection.instanceId === input.modelSelection.instanceId
-                  ? parent.thread.modelSelection.options
-                  : undefined,
-            });
+      const { modelSelection, runtimeMode } = yield* scheduledTaskModel(input.modelSelection, {
+        project: Effect.succeed(project),
+        runtimeMode: limits.runtimeMode,
+        held: parent?.thread.modelSelection,
+        unasked: Effect.gen(function* () {
+          const providers = yield* loadProviders;
+          const selection =
+            parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+          return withNewestClaudeModel(providers, selection);
+        }),
+      });
       const derivedTitle = promptTitle(input.prompt);
       const title =
         firstLineTitle(input.title) ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
@@ -3232,20 +3152,12 @@ const make = Effect.gen(function* () {
               ? parent.thread.id
               : null;
         yield* requireNewThreadPerRun(threadId, input);
-        const { modelSelection, runtimeMode } =
-          input.modelSelection === undefined
-            ? existing
-            : yield* scheduledTaskModel(
-                input.modelSelection,
-                yield* requireProject(existing.projectId),
-                {
-                  runtimeMode: existing.runtimeMode,
-                  heldOptions:
-                    existing.modelSelection.instanceId === input.modelSelection.instanceId
-                      ? existing.modelSelection.options
-                      : undefined,
-                },
-              );
+        const { modelSelection, runtimeMode } = yield* scheduledTaskModel(input.modelSelection, {
+          project: requireProject(existing.projectId),
+          runtimeMode: existing.runtimeMode,
+          held: existing.modelSelection,
+          unasked: Effect.succeed(existing.modelSelection),
+        });
         const workspaceKept =
           input.workspaceStrategy === undefined
             ? (threadId === null) === (existing.threadId === null)
@@ -3699,30 +3611,11 @@ const make = Effect.gen(function* () {
           : readTask(scope, taskId, false, true);
       }
       const { scope, parent: caller } = yield* loadThreadCaller(callerScope, "delegate_task");
-      const otherProjectId =
-        input.target?.projectId !== undefined && input.target.projectId !== caller.thread.projectId
-          ? input.target.projectId
-          : undefined;
-      if (otherProjectId !== undefined && caller.thread.linkOrigin !== undefined) {
-        return yield* failure(
-          "invalid_request",
-          "Work started through a linked environment runs its tasks in its own project. Omit target.projectId.",
-        );
-      }
-      const childProjectId =
-        otherProjectId === undefined ? undefined : (yield* requireProject(otherProjectId)).id;
-      const parent =
-        childProjectId === undefined
-          ? caller
-          : {
-              ...caller,
-              thread: {
-                ...caller.thread,
-                projectId: childProjectId,
-                branch: null,
-                worktreePath: null,
-              },
-            };
+      const { parent, childProjectId } = yield* taskParent(
+        caller,
+        input.target?.projectId,
+        requireProject,
+      );
       const parentRun =
         ThreadManagementService.latestActiveRun(parent) ??
         (yield* backgroundSubagentRun(scope, parent.thread.id));
@@ -4774,19 +4667,17 @@ const make = Effect.gen(function* () {
           `clientRequestId ${input.clientRequestId} was already used for a different message, so this message was not sent. Use a new clientRequestId.`,
         );
       }
+      const lane = result.turnItem?.lane;
       return {
         threadId: input.threadId,
+        ...(lane === undefined ? {} : { laneThreadId: lane.threadId }),
         link: threadLinkFor(scope, input.threadId, target.thread.title),
         messageId,
         runId: result.run.id,
         ...(result.run.delegatedTaskId === undefined ? {} : { taskId: result.run.delegatedTaskId }),
         status: result.run.status,
         delivery: result.delivery,
-        ...(result.turnItem?.lane === undefined
-          ? result.read === undefined
-            ? {}
-            : { read: result.read }
-          : { laneThreadId: result.turnItem.lane.threadId }),
+        ...(result.read === undefined ? {} : { read: result.read }),
       } satisfies OrchestratorMcpThreadSendResult;
     }),
     waitForThread: Effect.fn("OrchestratorMcpService.waitForThread")(function* (scope, input) {

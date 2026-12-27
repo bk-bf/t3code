@@ -67,10 +67,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import {
-  loadProvidersWithCurrentModels,
-  withNewestClaudeModel,
-} from "../provider/newestClaudeModel.ts";
+import { makeNewestModels } from "../provider/newestClaudeModel.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -591,20 +588,7 @@ export const layer = Layer.effect(
     const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
-    const newestModelSelection = (selection: ModelSelection) =>
-      loadProvidersWithCurrentModels(providerRegistry).pipe(
-        Effect.map((providers) => withNewestClaudeModel(providers, selection)),
-      );
-    const newestFreshSessionSelection = Effect.fn(
-      "ScheduledTaskService.newestFreshSessionSelection",
-    )(function* (threadId: ThreadId) {
-      const shell = yield* threadManagement
-        .getThreadShell(threadId)
-        .pipe(Effect.orElseSucceed(() => null));
-      if (shell === null) return undefined;
-      const newest = yield* newestModelSelection(shell.modelSelection);
-      return newest.model === shell.modelSelection.model ? undefined : newest;
-    });
+    const newestModels = makeNewestModels(providerRegistry, threadManagement);
     const serviceScope = yield* Effect.scope;
     // Every outcome write names its own run, so a newer run's watch replaces the task's last one.
     // A steering task would otherwise leave one watch per occurrence on a turn that never ends.
@@ -1760,7 +1744,7 @@ export const layer = Layer.effect(
                     active.projectId,
                     active.workspaceStrategy,
                   ),
-                  modelSelection: newestModelSelection(active.modelSelection),
+                  modelSelection: newestModels.of(active.modelSelection),
                 }).pipe(
                   Effect.flatMap(({ workspaceStrategy, modelSelection }) =>
                     threadLaunch.launch({
@@ -1793,7 +1777,7 @@ export const layer = Layer.effect(
                 // The stored selection only seeds fresh threads. A bound run
                 // follows the thread's current model; a fresh session moves it on in its family.
                 (threadMode === "fresh_session"
-                  ? newestFreshSessionSelection(boundThreadId)
+                  ? newestModels.forFreshSession(boundThreadId)
                   : Effect.undefined
                 ).pipe(
                   Effect.flatMap((modelSelection) =>

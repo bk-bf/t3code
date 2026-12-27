@@ -43,6 +43,8 @@ import {
   loadProvidersWithCurrentModels,
   withNewestClaudeModel,
 } from "../../../provider/newestClaudeModel.ts";
+import { refuseLaunchGroup } from "../../launchGroup.ts";
+import { validateModelSelection } from "../../modelSelectionChecks.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
@@ -50,8 +52,6 @@ import {
   resolveProjectFileBackedSetting,
   resolveProjectSettings,
 } from "@t3tools/shared/projectSettings";
-import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
-import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
@@ -545,7 +545,7 @@ const launchesThread = McpToolAccess.startsThreads(
           const provider = OrchestrationMcp.withWorkspaceModels(providers, cwd).find(
             (candidate) => candidate.instanceId === instanceId,
           );
-          return yield* OrchestrationMcp.validateModelSelection(provider, requestedSelection, {
+          return yield* validateModelSelection(provider, requestedSelection, {
             runtimeMode: context.limits.runtimeMode,
             heldOptions:
               caller?.modelSelection.instanceId === instanceId
@@ -575,22 +575,7 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             );
       }
-      if (!replaying && input.group != null) {
-        if (scope.threadGroups !== true)
-          return yield* new OrchestratorMcpFailure({
-            code: "capability_denied",
-            message:
-              "Thread groups is off on this machine, so no thread was created. Launch without `group`, or the user can turn it on in its Settings → Labs.",
-          });
-        if (
-          input.group.icon?.kind === "monogram" &&
-          countProjectMonogramGraphemes(input.group.icon.text, graphemeSegmenter()) > 2
-        )
-          return yield* new OrchestratorMcpFailure({
-            code: "invalid_request",
-            message: "Group monograms must contain at most two characters.",
-          });
-      }
+      if (!replaying) yield* refuseLaunchGroup(input.group, scope);
       // An outside caller that names no workspace follows the new-threads-in-a-worktree
       // default, as the composer does.
       const requestedStrategy =
@@ -631,7 +616,7 @@ const launchesThread = McpToolAccess.startsThreads(
       // project's effective defaults, as the composer does. Its mode stays
       // within the ceiling it was approved with.
       const projectDefaults = caller === undefined ? projectSettings : undefined;
-      const chosenSelection =
+      const modelSelection =
         launchedModel ??
         validatedModelSelection ??
         caller?.modelSelection ??
@@ -648,13 +633,13 @@ const launchesThread = McpToolAccess.startsThreads(
             }).selection
           : null) ??
         undefined;
-      if (chosenSelection === undefined)
+      if (modelSelection === undefined)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message:
             "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
         });
-      let modelSelection: ModelSelection = chosenSelection;
+      let launchSelection: ModelSelection = modelSelection;
       let startedRuntimeMode =
         projectDefaults !== undefined && input.runtimeMode === undefined
           ? yield* resolveRuntimeMode(runtimeMode, projectDefaults.defaultRuntimeMode).pipe(
@@ -665,9 +650,9 @@ const launchesThread = McpToolAccess.startsThreads(
         const providers = yield* loadProvidersWithCurrentModels(
           yield* ProviderRegistry.ProviderRegistry,
         );
-        modelSelection = withNewestClaudeModel(providers, chosenSelection);
+        launchSelection = withNewestClaudeModel(providers, modelSelection);
         startedRuntimeMode = yield* resolveRuntimeMode(startedRuntimeMode, input.runtimeMode, {
-          modelSelection,
+          modelSelection: launchSelection,
           supportedRuntimeModes: providers.find(
             (provider) => provider.instanceId === modelSelection.instanceId,
           )?.supportedRuntimeModes,
@@ -682,7 +667,7 @@ const launchesThread = McpToolAccess.startsThreads(
         title: firstLineTitle(input.title) ?? input.title,
         ...(input.generateTitle === undefined ? {} : { generateTitle: input.generateTitle }),
         ...(input.generateTitle === true ? {} : { titleRenamed: true }),
-        modelSelection,
+        modelSelection: launchSelection,
         runtimeMode: startedRuntimeMode,
         interactionMode,
         // A worker gets its caller's tools as they are now; later changes stay with the caller.
