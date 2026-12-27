@@ -1,0 +1,24 @@
+{
+  "defaultLocale": "en",
+  "locales": [
+    "de",
+    "es",
+    "fr",
+    "ja",
+    "ko",
+    "pl",
+    "pt-BR",
+    "ru",
+    "sv",
+    "zh"
+  ],
+  "src": [
+    "src/patch/**/*.{ts,tsx}",
+    "!**/*.test.{ts,tsx}"
+  ],
+  "files": {
+    "gt": {
+      "output": "src/patch/translations/[locale].json"
+    }
+  }
+}

@@ -23,7 +23,7 @@ export const checkCatalogs = Effect.fn("i18nCheck")(function* (apps: ReadonlyArr
   let failed = false;
   let drifted = false;
 
-  const check = Effect.fnUntraced(function* (app: string) {
+  const check = Effect.fnUntraced(function* (app: string, ...options: ReadonlyArray<string>) {
     const cwd = path.join(root, app);
     if (!(yield* fs.exists(path.join(cwd, "node_modules/gt/bin/main.js")))) {
       failed = true;
@@ -36,9 +36,11 @@ export const checkCatalogs = Effect.fn("i18nCheck")(function* (apps: ReadonlyArr
     const gt = yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
-          ChildProcess.make("node", ["node_modules/gt/bin/main.js", "generate", "--check"], {
-            cwd,
-          }),
+          ChildProcess.make(
+            "node",
+            ["node_modules/gt/bin/main.js", "generate", "--check", ...options],
+            { cwd },
+          ),
         );
         const [output, exitCode] = yield* Effect.all(
           [Stream.mkString(Stream.decodeText(handle.all)), handle.exitCode],
@@ -56,7 +58,11 @@ export const checkCatalogs = Effect.fn("i18nCheck")(function* (apps: ReadonlyArr
       yield* Console.error(`${app}: catalog check failed\n${gt.success.output}`);
     }
   });
-  yield* Effect.forEach(new Set(apps), check, { concurrency: "unbounded", discard: true });
+  yield* Effect.forEach(new Set(apps), (app) => check(app), {
+    concurrency: "unbounded",
+    discard: true,
+  });
+  if (apps.includes("apps/web")) yield* check("apps/web", "--config", "gt.patch.config.json");
 
   if (failed) {
     if (drifted) {

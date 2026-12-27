@@ -9,6 +9,7 @@
     "dev:built": "vp build --watch",
     "build": "vp build",
     "i18n:generate": "gt generate",
+    "i18n:generate:patch": "gt generate --config gt.patch.config.json",
     "preview": "vp preview",
     "i18n:translate": "gt translate"
   },
