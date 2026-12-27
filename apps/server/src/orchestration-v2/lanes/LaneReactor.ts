@@ -89,11 +89,26 @@ const sentToRead = (item: LaneMessage): TimeSpan => [
   doneAtMs(item),
 ];
 
+const writtenToStored = (
+  item: LaneMessage,
+  startedAt: DateTime.Utc,
+  next: OrchestrationV2TurnItem | undefined,
+): TimeSpan => {
+  const storedAtOnce =
+    item.type === "assistant_message" &&
+    item.completedAt !== null &&
+    ms(item.completedAt) === ms(startedAt);
+  const calledAt =
+    storedAtOnce && next !== undefined && !isLaneMessage(next) ? next.startedAt : null;
+  return [Math.min(ms(startedAt), ms(calledAt ?? startedAt)), ms(startedAt)];
+};
+
 const inTimeOrder = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
   fitsTimeOrder(
-    items.flatMap((item): ReadonlyArray<TimeSpan> => {
+    items.flatMap((item, index): ReadonlyArray<TimeSpan> => {
       if (item.startedAt === null) return [];
       if (item.type === "user_message" && item.status === "completed") return [sentToRead(item)];
+      if (isLaneMessage(item)) return [writtenToStored(item, item.startedAt, items[index + 1])];
       return [[ms(item.startedAt), ms(item.startedAt)]];
     }),
   );
