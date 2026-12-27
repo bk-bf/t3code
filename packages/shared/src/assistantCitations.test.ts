@@ -6,12 +6,12 @@ import {
   collectAssistantCitations,
   expandAssistantCitationsForProvider,
   findAssistantCitationText,
-  findPassages,
   formatAssistantCitationHref,
   parseAssistantCitationHref,
   serializeAssistantCitation,
   withAssistantCitationComment,
 } from "./assistantCitations.ts";
+import { findPassages } from "./assistantPassages.ts";
 
 const citation: AssistantCitation = {
   version: 1,

@@ -84,6 +84,7 @@
     "./threadMetadataMcp": "./src/threadMetadataMcp.ts",
     "./threadPullRequest": "./src/threadPullRequest.ts",
     "./threadSearch": "./src/threadSearch.ts",
+    "./threadLanes": "./src/threadLanes.ts",
     "./threadTitle": "./src/threadTitle.ts",
     "./usage": "./src/usage.ts",
     "./usageLimitSourceId": "./src/usageLimitSourceId.ts",

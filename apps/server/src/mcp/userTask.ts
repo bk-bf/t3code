@@ -2,11 +2,8 @@ import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistant
 import { MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { UserTask, UserTaskChange, UserTaskPassage } from "@t3tools/contracts/userTasks";
-import {
-  createAssistantTextSelector,
-  findPassages,
-  wordText,
-} from "@t3tools/shared/assistantCitations";
+import { createAssistantTextSelector } from "@t3tools/shared/assistantCitations";
+import { findPassages, wordText } from "@t3tools/shared/assistantPassages";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

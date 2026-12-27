@@ -1,8 +1,6 @@
 import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type {
-  OrchestrationV2ThreadLane,
-  OrchestrationV2AppThreadLineage,
-} from "@t3tools/contracts/orchestrationV2";
+import type { OrchestrationV2AppThreadLineage } from "@t3tools/contracts/orchestrationV2";
+import type { OrchestrationV2ThreadLane } from "@t3tools/contracts/threadLanes";
 import * as DateTime from "effect/DateTime";
 
 export type LaneChange =

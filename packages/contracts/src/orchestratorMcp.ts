@@ -741,6 +741,8 @@ export type OrchestratorMcpThreadSendInput = typeof OrchestratorMcpThreadSendInp
 
 export const OrchestratorMcpThreadSendResult = Schema.Struct({
   threadId: ThreadId,
+  /** The lane that answers the message while the thread's agent keeps working. */
+  laneThreadId: Schema.optional(ThreadId),
   link: Schema.optional(Schema.String),
   messageId: MessageId,
   runId: RunId,
@@ -749,8 +751,6 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
   delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
   /** With `steered`: whether the provider has read the message yet. */
   read: Schema.optional(Schema.Boolean),
-  /** The lane that answers the message while the thread's agent keeps working. */
-  laneThreadId: Schema.optional(ThreadId),
 });
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
 
