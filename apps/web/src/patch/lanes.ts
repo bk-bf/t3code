@@ -5,8 +5,8 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Atom from "effect/reactivity/Atom";
 
-import { environmentServerConfigsAtom, serverEnvironment } from "./server";
-import { environmentThreadShells } from "./threads";
+import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
+import { environmentThreadShells } from "../state/threads";
 
 const NO_LANES: ReadonlyArray<ThreadLane> = [];
 const NO_LANES_ATOM = Atom.make(NO_LANES);

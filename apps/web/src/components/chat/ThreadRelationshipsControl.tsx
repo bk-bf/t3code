@@ -95,9 +95,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironmentQuery } from "../../state/query";
 import { AgentElapsed } from "./AgentElapsed";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
-import { LaneSwitcher } from "./LaneSwitcher";
-import { switcherLanes } from "@t3tools/client-runtime/state/thread-lanes";
-import { useLaneMainRef, useTimelineLanes } from "../../state/lanes";
+import { LaneFamilySwitcher, resolveLaneFamily } from "../../patch/LaneFamilySwitcher";
+import { useLaneMainRef, useTimelineLanes } from "../../patch/lanes";
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
 import { reconcileProjectedSubagent } from "./threadSubagentsPanel.logic";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -731,14 +730,13 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   );
   const canDetach = projection ? canDetachThreadProviderSession(projection) : false;
 
-  const visibleLanes = switcherLanes(lanes, props.threadId).filter(
-    (lane) => !isHiddenRelation(lane.threadId),
-  );
-  const laneMainThread =
-    visibleLanes.length > 0 && !isHiddenRelation(laneMainRef.threadId)
-      ? shells.find((thread) => thread.id === laneMainRef.threadId)
-      : undefined;
-  const laneSwitcherVisible = laneMainThread !== undefined;
+  const laneFamily = resolveLaneFamily({
+    lanes,
+    mainRef: laneMainRef,
+    currentThreadId: props.threadId,
+    shells,
+    isHidden: isHiddenRelation,
+  });
   const {
     related = [],
     active = [],
@@ -746,9 +744,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     sideChats = [],
   } = Arr.groupBy(visibleRelationships, ({ threadId, edge }) => {
     const isParent = isParentThreadRelationship(edge, props.threadId);
-    if (isParent && laneSwitcherVisible && threadId === laneMainRef.threadId) return "laneRows";
-    if (!isParent && graph.nodes.get(threadId)?.thread?.lineage.lane !== undefined)
-      return "laneRows";
+    if (laneFamily.shows(threadId, isParent, graph.nodes.get(threadId)?.thread)) return "laneRows";
     if (!isParent && graph.nodes.get(threadId)?.thread?.lineage.sideChat === true)
       return "sideChats";
     if (edge.kind !== "subagent" || isParent) return "related";
@@ -830,7 +826,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
 
   const lineageVisible =
     props.showLineage &&
-    (laneSwitcherVisible ||
+    (laneFamily.main !== undefined ||
       related.length > 0 ||
       active.length > 0 ||
       previous.length > 0 ||
@@ -957,39 +953,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       : isHiddenRelation(mergeTargetThreadId)
         ? null
         : (graph.nodes.get(mergeTargetThreadId)?.thread?.title ?? null);
-
-  const mergeButton = (
-    <SharedTooltipTrigger
-      render={
-        <ThreadDetailsControl
-          size="sm"
-          variant="ghost"
-          part="secondary"
-          aria-label={
-            parentTitle
-              ? gt`Merge back to ${{ parentTitle }}`
-              : gt`Merge back to source conversation`
-          }
-          aria-disabled={!canMerge || busyAction !== null || undefined}
-          onClick={() => void merge()}
-        >
-          {busyAction === "merge" ? (
-            <Spinner size="xs" />
-          ) : (
-            <PullRequestGlyph.merged className="size-3" />
-          )}
-        </ThreadDetailsControl>
-      }
-      label={
-        latestMergeBackRun === null
-          ? gt`Complete a run in this fork before merging it back`
-          : parentTitle
-            ? gt`Merge this conversation back into ${{ parentTitle }}`
-            : gt`Merge this conversation back into its source`
-      }
-      side="left"
-    />
-  );
 
   const renderRelationshipRow = ({ threadId, edge }: ThreadRelationshipWalkRow) => {
     const node = graph.nodes.get(threadId);
@@ -1186,7 +1149,36 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
               <RelationshipPopup side="left">{relationshipTooltip}</RelationshipPopup>
             </Tooltip>
             <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
-            {mergeButton}
+            <SharedTooltipTrigger
+              render={
+                <ThreadDetailsControl
+                  size="sm"
+                  variant="ghost"
+                  part="secondary"
+                  aria-label={
+                    parentTitle
+                      ? gt`Merge back to ${{ parentTitle }}`
+                      : gt`Merge back to source conversation`
+                  }
+                  aria-disabled={!canMerge || busyAction !== null || undefined}
+                  onClick={() => void merge()}
+                >
+                  {busyAction === "merge" ? (
+                    <Spinner size="xs" />
+                  ) : (
+                    <PullRequestGlyph.merged className="size-3" />
+                  )}
+                </ThreadDetailsControl>
+              }
+              label={
+                latestMergeBackRun === null
+                  ? gt`Complete a run in this fork before merging it back`
+                  : parentTitle
+                    ? gt`Merge this conversation back into ${{ parentTitle }}`
+                    : gt`Merge this conversation back into its source`
+              }
+              side="left"
+            />
             <span className="shrink-0 border border-transparent ps-1 pe-2.5 text-2xs font-medium text-muted-foreground">
               {threadRelationshipStatusLabel(rowStatus, m)}
             </span>
@@ -1244,7 +1236,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
           }
           // A lone "Previous agents" row names itself; the heading returns for status or actions.
           showHeading={
-            laneSwitcherVisible ||
+            laneFamily.main !== undefined ||
             hasSubagents ||
             runningCount > 0 ||
             canDetach ||
@@ -1313,21 +1305,22 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
               />
             </ThreadLineageRowList>
           )}
-          {laneMainThread === undefined ? null : (
-            <LaneSwitcher
-              main={{
-                threadId: laneMainThread.id,
-                title: laneMainThread.title,
-                status: laneMainThread.activityRunStatus ?? laneMainThread.status,
-              }}
-              lanes={visibleLanes}
+          {laneFamily.main === undefined ? null : (
+            <LaneFamilySwitcher
+              environmentId={props.environmentId}
+              main={laneFamily.main}
+              lanes={laneFamily.lanes}
               currentThreadId={props.threadId}
-              mainAction={mergeTargetThreadId === laneMainThread.id ? mergeButton : undefined}
-              onOpen={(threadId) =>
-                void navigate({
-                  to: "/$environmentId/$threadId",
-                  params: buildThreadRouteParams(scopeThreadRef(props.environmentId, threadId)),
-                })
+              merge={
+                mergeTargetThreadId === laneFamily.main.id
+                  ? {
+                      parentTitle,
+                      hasRun: latestMergeBackRun !== null,
+                      disabled: !canMerge || busyAction !== null,
+                      busy: busyAction === "merge",
+                      onMerge: () => void merge(),
+                    }
+                  : null
               }
             />
           )}

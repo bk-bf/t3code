@@ -6,13 +6,13 @@ import type { ReactNode } from "react";
 
 import { textDirection } from "~/textDirection";
 import { LaneIcon, laneStatusLabel } from "./lanePresentation";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { ThreadDetailsControl } from "../components/chat/ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
   THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS,
-} from "./threadDetailsPanelStyles";
-import { ThreadRelationshipIcon } from "./ThreadRelationshipIcon";
+} from "../components/chat/threadDetailsPanelStyles";
+import { ThreadRelationshipIcon } from "../components/chat/ThreadRelationshipIcon";
 
 function LaneSwitcherRow(props: {
   readonly threadId: ThreadId;

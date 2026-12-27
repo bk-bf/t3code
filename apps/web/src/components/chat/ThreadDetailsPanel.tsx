@@ -2,8 +2,6 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/base
 import type { EditorId } from "@t3tools/contracts/editor";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { ProjectScript } from "@t3tools/contracts/project";
-import type { UserTask } from "@t3tools/contracts/userTasks";
-import { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -29,7 +27,10 @@ import {
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
-import { ThreadDetailsUserTasks } from "./ThreadDetailsUserTasks";
+import {
+  ThreadDetailsUserTaskSections,
+  type UserTaskSections,
+} from "../../patch/ThreadDetailsUserTasks";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import {
@@ -58,10 +59,8 @@ import {
 } from "./threadDetailsPanelStyles";
 import { Menu, MenuPopup } from "../ui/menu";
 
-interface ThreadDetailsPanelProps extends Pick<
-  ComponentProps<typeof ThreadDetailsCard>,
-  "anchor" | "handle"
-> {
+interface ThreadDetailsPanelProps
+  extends UserTaskSections, Pick<ComponentProps<typeof ThreadDetailsCard>, "anchor" | "handle"> {
   forceNewWorktree?: boolean;
   environmentId: EnvironmentId;
   threadId: ThreadId;
@@ -103,14 +102,6 @@ interface ThreadDetailsPanelProps extends Pick<
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
   usage: ThreadDetailsUsageInput;
   taskList: TaskListPlan | null;
-  userTasks: ReadonlyArray<UserTask>;
-  /** What the parent of a helper chat waits for, since the sidebar counts it on the parent's row. */
-  parentUserTasks: {
-    readonly threadRef: ScopedThreadRef;
-    readonly title: string | null;
-    readonly tasks: ReadonlyArray<UserTask>;
-  } | null;
-  onAnswerUserTask: ComponentProps<typeof ThreadDetailsUserTasks>["onAnswer"];
 }
 
 const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId) =>
@@ -371,23 +362,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
-            <div className="border-b border-border/65 empty:hidden">
-              <ThreadDetailsUserTasks
-                key={props.threadId}
-                threadRef={activeThreadRef}
-                tasks={props.userTasks}
-                onAnswer={props.onAnswerUserTask}
-              />
-              {props.parentUserTasks ? (
-                <ThreadDetailsUserTasks
-                  key={`parent:${props.parentUserTasks.threadRef.threadId}`}
-                  threadRef={props.parentUserTasks.threadRef}
-                  parentTitle={props.parentUserTasks.title}
-                  tasks={props.parentUserTasks.tasks}
-                  onAnswer={props.onAnswerUserTask}
-                />
-              ) : null}
-            </div>
+            <ThreadDetailsUserTaskSections {...props} threadRef={activeThreadRef} />
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} />
 

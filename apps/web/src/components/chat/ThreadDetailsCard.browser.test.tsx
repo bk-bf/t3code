@@ -11,7 +11,7 @@ import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
-import { ThreadDetailsUserTasks } from "./ThreadDetailsUserTasks";
+import { ThreadDetailsUserTasks } from "../../patch/ThreadDetailsUserTasks";
 
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),

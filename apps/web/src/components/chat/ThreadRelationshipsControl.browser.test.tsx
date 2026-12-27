@@ -60,7 +60,7 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
   useAtomValue: (() => false) as never,
 }));
 
-vi.mock(import("../../state/lanes"), async (original) => ({
+vi.mock(import("../../patch/lanes"), async (original) => ({
   ...(await original()),
   useLaneMainRef: (ref) => ref,
   useTimelineLanes: () => [],

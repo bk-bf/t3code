@@ -27,7 +27,7 @@ import {
   threadRuntimeIsActive,
 } from "./models.ts";
 import { createListedThreadGroupsCache } from "./threadGroups.ts";
-import { sameLane, type ThreadLane, threadLanes } from "./threadLanes.ts";
+import { createLaneAtoms } from "./threadLanes.ts";
 import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -49,7 +49,6 @@ const EMPTY_SIDE_CHATS_BY_PARENT: ReadonlyMap<
   ThreadId,
   ReadonlyArray<OrchestrationV2ThreadShell>
 > = new Map();
-const EMPTY_LANES: ReadonlyArray<ThreadLane> = Object.freeze([]);
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = Object.freeze([]);
 const EMPTY_THREAD_REFS_BY_PROJECT: ReadonlyMap<
   ProjectId,
@@ -1084,29 +1083,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-side-chats:${key}`));
   });
 
-  const lanesAtomFamily = Atom.family((key: string) => {
-    const ref = parseThreadKey(key);
-    let previous: ReadonlyArray<ThreadLane> = EMPTY_LANES;
-    return Atom.make((get) => {
-      const sideChats = get(environmentSideChatsByParentAtom(ref.environmentId)).get(ref.threadId);
-      const next = sideChats === undefined ? EMPTY_LANES : threadLanes(sideChats);
-      if (
-        previous.length === next.length &&
-        previous.every((lane, index) => sameLane(lane, next[index]!))
-      ) {
-        return previous;
-      }
-      previous = next;
-      return next;
-    }).pipe(Atom.withLabel(`environment-lanes:${key}`));
-  });
-
-  const openLaneCountAtomFamily = Atom.family((key: string) => {
-    const lanes = lanesAtomFamily(key);
-    return Atom.make((get) => get(lanes).filter((lane) => lane.open).length).pipe(
-      Atom.withLabel(`environment-open-lane-count:${key}`),
-    );
-  });
+  const laneAtoms = createLaneAtoms((ref) => environmentSideChatsByParentAtom(ref.environmentId));
 
   const threadShellsForProjectRefsAtomFamily = Atom.family((key: string) => {
     const projectRefs = parseProjectRefCollectionKey(key);
@@ -1444,7 +1421,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     descendantSubagentsAtom: (ref: ScopedThreadRef) =>
       descendantSubagentsAtomFamily(threadKey(ref)),
     sideChatsAtom: (ref: ScopedThreadRef) => sideChatsAtomFamily(threadKey(ref)),
-    lanesAtom: (ref: ScopedThreadRef) => lanesAtomFamily(threadKey(ref)),
-    openLaneCountAtom: (ref: ScopedThreadRef) => openLaneCountAtomFamily(threadKey(ref)),
+    ...laneAtoms,
   };
 }

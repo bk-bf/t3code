@@ -1,4 +1,4 @@
-import type { FollowUpBehavior } from "./laneDispatch";
+import type { FollowUpBehavior } from "../../patch/laneDispatch";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";

@@ -7,12 +7,13 @@ import { use } from "react";
 
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
-import { useQuietThreadShellSelector } from "../../state/entities";
-import { buildThreadRouteParams } from "../../threadRoutes";
-import { formatDayAwareTimestamp } from "../../timestampFormat";
-import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
+import { useQuietThreadShellSelector } from "../state/entities";
+import { buildThreadRouteParams } from "../threadRoutes";
+import { formatDayAwareTimestamp } from "../timestampFormat";
+import { PULL_REQUEST_STATE_PRESENTATION } from "../components/pullRequest/pullRequestIcons";
 import { LaneIcon } from "./lanePresentation";
-import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
+import { laneOfRow } from "./laneRows";
+import { TimelineRowCtx, type TimelineRow } from "../components/chat/timelineRowContext";
 
 const { Icon: MergedIcon, toneClassName: mergedToneClassName } =
   PULL_REQUEST_STATE_PRESENTATION.merged;
@@ -27,7 +28,7 @@ function useOpenLane() {
     });
 }
 
-export function LaneTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "lane" }> }) {
+function LaneTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "lane" }> }) {
   const { timestampFormat, onToggleLane } = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
@@ -79,7 +80,7 @@ export function LaneTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "la
   );
 }
 
-export function LaneWorkingTimelineRow() {
+function LaneWorkingTimelineRow() {
   return (
     <p className="ps-1 text-sm text-muted-foreground">
       <T>Working…</T>
@@ -87,7 +88,7 @@ export function LaneWorkingTimelineRow() {
   );
 }
 
-export function LaneEndTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "lane-end" }> }) {
+function LaneEndTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "lane-end" }> }) {
   return (
     <div
       data-lane-end
@@ -109,13 +110,7 @@ export function LaneEndTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
 
 const selectTitle = (shell: { readonly title: string } | null) => shell?.title ?? null;
 
-export function LaneChip({
-  threadId,
-  end,
-}: {
-  readonly threadId: ThreadId;
-  readonly end: boolean;
-}) {
+function LaneChip({ threadId, end }: { readonly threadId: ThreadId; readonly end: boolean }) {
   const { activeThreadEnvironmentId } = use(TimelineRowCtx);
   const gt = useGT();
   const openLane = useOpenLane();
@@ -137,4 +132,27 @@ export function LaneChip({
       </button>
     </div>
   );
+}
+
+export const laneRowClassName = (row: TimelineRow) =>
+  row.kind === "message" && row.inUnfoldedLane ? "border-s-2 border-foreground/20 ps-3" : null;
+
+/** What lanes add to a timeline row: the chip above a lane's message, and the rows of their own. */
+export function LaneRowContent({ row }: { row: TimelineRow }) {
+  switch (row.kind) {
+    case "message": {
+      const threadId = row.namesLane ? laneOfRow(row) : undefined;
+      return threadId === undefined ? null : (
+        <LaneChip threadId={threadId} end={row.message.role === "user"} />
+      );
+    }
+    case "lane":
+      return <LaneTimelineRow row={row} />;
+    case "lane-working":
+      return <LaneWorkingTimelineRow />;
+    case "lane-end":
+      return <LaneEndTimelineRow row={row} />;
+    default:
+      return null;
+  }
 }

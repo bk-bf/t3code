@@ -3,7 +3,7 @@ import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { arrangeLaneRows } from "./laneRows";
-import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
+import type { MessagesTimelineRow } from "../components/chat/MessagesTimeline.logic";
 
 const laneId = ThreadId.make("lane");
 const message = (id: string, lane?: ThreadId, createdAt = "2026-12-24T00:00:00.000Z") =>

@@ -106,7 +106,7 @@ import {
 } from "./TimelineRowParts";
 import { linkPastedSecretReferences } from "@t3tools/client-runtime/secret-request";
 import { SavedSecretChip } from "./SavedSecretChip";
-import { laneOfRow } from "./laneRows";
+import { laneOfRow } from "../../patch/laneRows";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
 import {
   LONE_IMAGE_MIN_SIDE_PX,

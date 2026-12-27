@@ -20,6 +20,7 @@ import {
   findAssistantCitationSourceAnchor,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
+import { resolveClearAnchorRect } from "../../patch/clearAnchorRect";
 import {
   assistantCitationRoute,
   openAssistantCitation,
@@ -83,23 +84,6 @@ function resolveCommentAnchorRect({ source, range, clickedAt }: AssistantCitatio
   const left = Math.min(Math.max(rect.left, bounds.left), bounds.right);
   const right = Math.max(Math.min(rect.right, bounds.right), left);
   return new DOMRect(left, rect.top, right - left, rect.height);
-}
-
-const COMMENT_BOX_GAP = 4;
-const COMMENT_BOX_MARGIN = 8;
-
-function resolveClearAnchorRect(anchor: AssistantCitationSourceAnchor, popup: HTMLElement | null) {
-  const end = resolveCommentAnchorRect(anchor);
-  const text = anchor.range.getBoundingClientRect();
-  const viewport = anchor.viewport.getBoundingClientRect();
-  const windowHeight = anchor.source.ownerDocument.defaultView?.innerHeight ?? viewport.bottom;
-  const floor = Math.min(windowHeight, viewport.bottom);
-  const room = (popup?.offsetHeight ?? 0) + COMMENT_BOX_GAP + COMMENT_BOX_MARGIN;
-  if (text.bottom + room > floor && text.top < floor && text.top - room >= viewport.top) {
-    return new DOMRect(end.left, text.top, end.width, text.height);
-  }
-  const y = Math.max(viewport.top + 1, Math.min(text.bottom, floor - room));
-  return new DOMRect(end.left, y, end.width, 0);
 }
 
 const flat = (text: string) => text.replace(/\s+/g, " ");
@@ -333,7 +317,11 @@ export function AssistantCitationChip({
             : activeSourceAnchor.source,
         getBoundingClientRect: () =>
           activeSourceAnchor.clearOfText
-            ? resolveClearAnchorRect(activeSourceAnchor, commentPopupRef.current)
+            ? resolveClearAnchorRect(
+                activeSourceAnchor,
+                resolveCommentAnchorRect(activeSourceAnchor),
+                commentPopupRef.current,
+              )
             : resolveCommentAnchorRect(activeSourceAnchor),
       }
     : undefined;

@@ -44,8 +44,6 @@ import {
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
   BotIcon,
-  CornerDownRightIcon,
-  MessageCircleQuestionMarkIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
@@ -143,7 +141,7 @@ import {
   snoozeWakeLabel,
   type SnoozePreset,
 } from "../Sidebar.snooze";
-import { useOpenLaneCount } from "../../state/lanes";
+import { UserTasksBadge, useLanesBadge, withLanesBadge } from "../../patch/threadRowBadges";
 import { useQuietThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
@@ -1651,58 +1649,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {runningSubagents}
       </SharedTooltipTrigger>
     ) : null;
-  const openLanes = useOpenLaneCount(threadRef);
-  const lanesLabel = gt`${plural(
-    { count: openLanes },
-    {
-      one: part`${{ count: openLanes }} lane open`,
-      other: part`${{ count: openLanes }} lanes open`,
-    },
-  )}`;
-  const lanesBadge =
-    openLanes > 0 ? (
-      <SharedTooltipTrigger
-        render={
-          <span
-            role="img"
-            data-lane-count={openLanes}
-            aria-label={lanesLabel}
-            className="inline-flex shrink-0 items-center gap-1 text-secondary-label text-xs"
-          />
-        }
-        side="top"
-        label={lanesLabel}
-      >
-        <CornerDownRightIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-        {openLanes}
-      </SharedTooltipTrigger>
-    ) : null;
-  const userTasks = thread.openUserTaskCount ?? 0;
-  const userTasksLabel = gt`${plural(
-    { count: userTasks },
-    {
-      one: part`${{ count: userTasks }} task for you`,
-      other: part`${{ count: userTasks }} tasks for you`,
-    },
-  )}`;
-  const userTasksBadge =
-    userTasks > 0 ? (
-      <SharedTooltipTrigger
-        render={
-          <span
-            role="img"
-            data-user-task-count={userTasks}
-            aria-label={userTasksLabel}
-            className="inline-flex shrink-0 items-center gap-1 text-xs text-primary tabular-nums"
-          />
-        }
-        side="top"
-        label={userTasksLabel}
-      >
-        <MessageCircleQuestionMarkIcon aria-hidden className="size-3.5 shrink-0" />
-        {userTasks}
-      </SharedTooltipTrigger>
-    ) : null;
+  const lanesBadge = useLanesBadge(threadRef);
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
@@ -1760,14 +1707,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "terminals":
         return runningTerminalIds.length > 0 ? terminalStatusIcon : null;
       case "subagents":
-        return lanesBadge === null ? (
-          subagentsBadge
-        ) : (
-          <>
-            {subagentsBadge}
-            {lanesBadge}
-          </>
-        );
+        return withLanesBadge(subagentsBadge, lanesBadge);
       case "pullRequest":
         return prBadge;
       case "issues":
@@ -2079,7 +2019,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : multiline ? (
               titleLineItems
             ) : null}
-            {userTasksBadge}
+            <UserTasksBadge count={thread.openUserTaskCount ?? 0} />
             {pinIndicator}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
@@ -2307,7 +2247,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {pinIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
-              {userTasksBadge}
+              <UserTasksBadge count={thread.openUserTaskCount ?? 0} />
             </div>
             {sortable?.isDragging ? (
               dragDestination

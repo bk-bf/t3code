@@ -108,7 +108,7 @@ import {
   reviewCommentContextLabel,
   terminalContextReference,
 } from "../lib/composerContextRecords";
-import type { LaneDispatchMode } from "./chat/laneDispatch";
+import type { LaneDispatchMode as ComposerDispatchMode } from "../patch/laneDispatch";
 import type { DraftThreadEnvMode } from "../composerDraftStore";
 import { type ComposerSubmissionIntent } from "../composer-logic";
 import type { ReviewCommentContext } from "../reviewCommentContext";
@@ -1559,7 +1559,7 @@ export function planComposerTurn(input: {
   readonly resumeCompactionTokens: number | null;
   readonly keepFullHistory: boolean;
   readonly phase: SessionPhase;
-  readonly dispatchMode: LaneDispatchMode;
+  readonly dispatchMode: ComposerDispatchMode;
   /** The turn starts a new provider session, so it neither compacts first nor steers. */
   readonly freshContext: boolean;
 }) {

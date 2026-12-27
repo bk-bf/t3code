@@ -2,9 +2,9 @@ import type { ChatComposerProps } from "./ChatComposer";
 import { type ComposerCommandItem } from "./ComposerCommandMenu";
 import {
   type FollowUpBehavior,
-  type LaneDispatchMode,
-  resolveLaneDispatchMode,
-} from "./laneDispatch";
+  type LaneDispatchMode as ComposerDispatchMode,
+  resolveLaneDispatchMode as resolveComposerDispatchMode,
+} from "../../patch/laneDispatch";
 import { type ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
 import {
   type ComposerPromptHistory,
@@ -94,7 +94,7 @@ export function composerCommandKeyHandler(input: {
   ) => boolean;
   readonly submitComposer: (
     event: undefined,
-    dispatchMode: LaneDispatchMode,
+    dispatchMode: ComposerDispatchMode,
     submissionIntent: ComposerSubmissionIntent,
   ) => void;
   /** Predicted next prompt that Tab or ArrowRight fills into an empty composer; Escape dismisses it. */
@@ -328,7 +328,7 @@ export function composerCommandKeyHandler(input: {
     if (submissionIntent) {
       submitComposer(
         undefined,
-        resolveLaneDispatchMode({
+        resolveComposerDispatchMode({
           running: phase === "running" || phase === "connecting",
           alternateModifier: submissionIntent === "alternate",
           activeTurnDefault: followUpBehavior,

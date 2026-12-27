@@ -1,6 +1,6 @@
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 
-import { resolveMarkdownFileLink } from "@t3tools/shared/markdownLinks";
+import { chipTextAsWritten } from "../patch/chipTextAsWritten";
 import { MARKDOWN_CHROME_SELECTOR, mathWrapperOf } from "@t3tools/shared/markdownClipboard";
 
 export {
@@ -51,21 +51,6 @@ const BLOCK_SELECTOR =
 type TextChunk = { node: Text | Element; start: number; end: number };
 
 const isText = (node: Node): node is Text => node.nodeType === 3;
-
-const FILE_CHIP_MARKDOWN = /^(?:`(?<code>.+)`|\[(?<label>.*)\]\((?<target>.*)\))$/s;
-const SKILL_CHIP_MARKDOWN = /^[$/@]\S+$/;
-
-function chipTextAsWritten(element: Element): string | null {
-  const written = element.getAttribute("data-written-text");
-  if (written !== null) return written;
-  const markdown = element.getAttribute("data-markdown-copy") ?? "";
-  if (SKILL_CHIP_MARKDOWN.test(markdown)) return markdown;
-  const { code, label, target } = FILE_CHIP_MARKDOWN.exec(markdown)?.groups ?? {};
-  const path = code ?? target;
-  if (path === undefined) return null;
-  const linkedWithoutProject = resolveMarkdownFileLink(path) !== null;
-  return linkedWithoutProject ? element.textContent : (code ?? label ?? null);
-}
 
 function readAssistantText(root: HTMLElement, chipsAsWritten = false) {
   const parts: string[] = [];

@@ -4,9 +4,9 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import { resolveStorage } from "./lib/storage";
+import { resolveStorage } from "../lib/storage";
 
-type LineageThread = Parameters<typeof resolveListedAncestorThreadRef>[1][number];
+export type LineageThread = Parameters<typeof resolveListedAncestorThreadRef>[1][number];
 
 interface LineageViewStoreState {
   lastViewedByRowKey: Record<string, string>;

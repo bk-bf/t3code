@@ -1,7 +1,41 @@
 import type { ThreadLane } from "@t3tools/client-runtime/state/thread-lanes";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 
-import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
+import type { MessagesTimelineRow } from "../components/chat/MessagesTimeline.logic";
+
+export type LaneRow =
+  | {
+      kind: "lane";
+      id: string;
+      createdAt: string | null;
+      lane: ThreadLane;
+      messageCount: number;
+      expanded: boolean;
+      divided: boolean;
+    }
+  | {
+      kind: "lane-working";
+      id: string;
+      createdAt: string | null;
+    }
+  | {
+      kind: "lane-end";
+      id: string;
+      createdAt: string | null;
+      title: string;
+    };
+
+export function isLaneRowUnchanged(a: LaneRow, b: LaneRow): boolean {
+  if (a.kind === "lane-end") return a.title === (b as typeof a).title;
+  if (a.kind === "lane-working") return true;
+  const other = b as typeof a;
+  return (
+    a.lane === other.lane &&
+    a.messageCount === other.messageCount &&
+    a.expanded === other.expanded &&
+    a.divided === other.divided
+  );
+}
 
 export const laneOfRow = (row: MessagesTimelineRow | undefined): ThreadId | undefined =>
   row?.kind === "message" ? row.projectedItem?.item.lane?.threadId : undefined;

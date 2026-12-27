@@ -14,7 +14,6 @@ const dispatch = (
     canSteer: true,
     opensLanes,
     activeTurnDefault: resolveFollowUpBehavior({
-      approvalPending: false,
       laneToggled: opensLanes && laneToggled,
       setting: "steer",
     }),

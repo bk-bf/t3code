@@ -7,11 +7,9 @@ export type LaneDispatchMode = ComposerDispatchMode | "lane";
 export type FollowUpBehavior = "queue" | "steer";
 
 export function resolveFollowUpBehavior(input: {
-  readonly approvalPending: boolean;
   readonly laneToggled: boolean;
   readonly setting: FollowUpBehavior;
 }): FollowUpBehavior {
-  if (input.approvalPending) return "steer";
   return input.laneToggled ? "queue" : input.setting;
 }
 

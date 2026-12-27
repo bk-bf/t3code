@@ -106,7 +106,6 @@ import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/provide
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveIdleCompaction } from "@t3tools/contracts/settings";
-import { isOpenUserTask } from "@t3tools/contracts/userTasks";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
@@ -158,7 +157,6 @@ import {
   getUserQueuedThreadRuns,
   hasPendingMergeBack,
   threadCanSteer,
-  threadTakesLanes,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
@@ -183,7 +181,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
@@ -194,10 +192,12 @@ import {
   useRef,
   useState,
 } from "react";
+import { useAnswerWithoutSource, useUserTaskAnswer } from "../patch/useUserTaskAnswer";
+import { useChatUserTasks } from "../patch/useChatUserTasks";
+import { useTakesLanes } from "../patch/useTakesLanes";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
-  answeringPassageAtom,
   assistantCitationFromLocation,
   selectAssistantCitationHref,
   selectAssistantCitationKey,
@@ -624,8 +624,6 @@ function createPromptHistoryReader(input: {
   };
 }
 
-const selectShellOpenUserTaskCount = (shell: EnvironmentThreadShell | null) =>
-  shell?.openUserTaskCount ?? 0;
 const selectShellWorktreePath = (shell: EnvironmentThreadShell | null) =>
   shell?.worktreePath ?? null;
 
@@ -873,36 +871,12 @@ export default function ChatView(props: ChatViewProps) {
   const citationActivation = poppedOut
     ? (popoutCitation?.activation ?? "")
     : (routeCitationKey ?? routeCitationHref ?? "");
-  const citeAssistantText = (
-    citation: AssistantCitation,
-    sourceAnchor?: AssistantCitationSourceAnchor,
-  ) => {
-    const inserted = composerRef.current?.citeAssistantText(citation, sourceAnchor) ?? false;
-    if (!inserted) {
-      toastManager.add({
-        type: "warning",
-        title: gt`The composer is not ready`,
-        description: gt`Try citing the selection after the connection or pending input is resolved.`,
-      });
-    }
-    return inserted;
-  };
-  const [answeringPassage, setAnsweringPassage] = useAtom(answeringPassageAtom);
-  const openAnswerBox = useStableCallback((sourceAnchor: AssistantCitationSourceAnchor | null) => {
-    if (answeringPassage === null) return;
-    setAnsweringPassage(null);
-    citeAssistantText(answeringPassage.citation, sourceAnchor ?? undefined);
-  });
-  const answersCitation = answeringPassage?.activation === citationActivation;
+  const taskAnswer = useUserTaskAnswer(composerRef, citationActivation);
   const citationRequest = (
     locationCitation &&
     locationCitation.environmentId === environmentId &&
     locationCitation.threadId === threadId
-      ? {
-          citation: locationCitation,
-          key: citationActivation,
-          ...(answersCitation ? { onRevealed: openAnswerBox } : {}),
-        }
+      ? { citation: locationCitation, key: citationActivation, ...taskAnswer.request }
       : null
   ) as AssistantCitationRequest | null;
   useSideChatCitationReveal(
@@ -911,11 +885,7 @@ export default function ChatView(props: ChatViewProps) {
     citationActivation,
   );
   const citationHistory = useCitedHistory(citationRequest);
-  const answerSourceMissing = answersCitation && citationHistory._tag === "failed";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cites the passage in the composer without its source once the history load, an external request, has failed
-  useEffect(() => {
-    if (answerSourceMissing) openAnswerBox(null);
-  }, [answerSourceMissing, openAnswerBox]);
+  useAnswerWithoutSource(taskAnswer, citationHistory._tag === "failed");
   const { resolvedTheme } = useTheme();
   const composerRuntimeMode = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.runtimeMode ?? null,
@@ -938,11 +908,21 @@ export default function ChatView(props: ChatViewProps) {
   const composerFilesRef = useRef<ComposerFileAttachment[]>([]);
   const composerTerminalContextsRef = useRef<TerminalContextDraft[]>([]);
   const branchToolbarRef = useRef<BranchToolbarHandle>(null);
+  const citeAssistantText = (
+    citation: AssistantCitation,
+    sourceAnchor?: AssistantCitationSourceAnchor,
+  ) => {
+    const inserted = composerRef.current?.citeAssistantText(citation, sourceAnchor) ?? false;
+    if (!inserted) {
+      toastManager.add({
+        type: "warning",
+        title: gt`The composer is not ready`,
+        description: gt`Try citing the selection after the connection or pending input is resolved.`,
+      });
+    }
+    return inserted;
+  };
   const citeAssistantTextStable = useStableCallback(citeAssistantText);
-  const answerUserTaskStable = useStableCallback(
-    (citation: AssistantCitation, activation: string) =>
-      setAnsweringPassage({ citation, activation }),
-  );
   const replyToResponseStable = useStableCallback((response: ResponseContextRecord) => {
     const accepted = composerRef.current?.replyToResponse(response) ?? false;
     if (!accepted) {
@@ -1213,19 +1193,12 @@ export default function ChatView(props: ChatViewProps) {
     : null;
   const originRef = origin === null || origin.kind === "workflow" ? null : origin.ref;
   const originTitle = useThreadTitle(originRef, environmentId);
-  const parentTasksRef =
-    !embedded &&
-    (activeThread?.lineage.sideChat === true ||
-      activeThread?.lineage.relationshipToParent === "subagent")
-      ? originRef
-      : null;
-  const parentUserTaskCount = useQuietThreadShellSelector(
-    parentTasksRef,
-    selectShellOpenUserTaskCount,
-  );
-  const parentTasksProjection = useQuietThreadProjection(
-    parentUserTaskCount === 0 ? null : parentTasksRef,
-  );
+  const userTasks = useChatUserTasks({
+    thread: embedded ? null : activeThread,
+    parentRef: originRef,
+    parentTitle: originTitle,
+    tasks: serverProjection?.thread.userTasks,
+  });
   // Named beside the thread when it is on another machine.
   const originEnvironmentId =
     delegatedFrom?.environmentId ??
@@ -1869,18 +1842,21 @@ export default function ChatView(props: ChatViewProps) {
   const steerableUnlessStopped =
     steerInput.activeRunId != null &&
     threadCanSteer(serverProjection, { ...steerInput, stopRequested: false });
-  const takesLanesUnlessStopped =
-    settings.lanesEnabled &&
-    !compactCommandIsActive &&
-    threadTakesLanes(serverProjection, steerInput.activeRunId);
   const stopRequestedRunIds = useThreadStructureValue(
-    steerableUnlessStopped || takesLanesUnlessStopped ? routeThreadDetailRef : null,
+    steerableUnlessStopped ? routeThreadDetailRef : null,
     selectStopRequestedRunIds,
   );
-  const stopRequested =
-    steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId);
-  const canSteer = threadCanSteer(serverProjection, { ...steerInput, stopRequested });
-  const takesLanes = takesLanesUnlessStopped && !stopRequested;
+  const canSteer = threadCanSteer(serverProjection, {
+    ...steerInput,
+    stopRequested:
+      steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
+  });
+  const takesLanes = useTakesLanes({
+    enabled: settings.lanesEnabled && !compactCommandIsActive,
+    projection: serverProjection,
+    activeRunId: steerInput.activeRunId,
+    threadRef: routeThreadDetailRef,
+  });
   const isWorking = deriveTimelineWorking({
     phase,
     isSendBusy,
@@ -4187,7 +4163,7 @@ export default function ChatView(props: ChatViewProps) {
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
     onToggleTerminal: toggleTerminalVisibilityStable,
     onToggleThreadPanel: toggleThreadPanelStable,
-    openUserTaskCount: (serverThreadShell?.openUserTaskCount ?? 0) + parentUserTaskCount,
+    openUserTaskCount: (serverThreadShell?.openUserTaskCount ?? 0) + userTasks.parentCount,
     onToggleRightPanel: toggleRightPanelStable,
   } satisfies PanelLayoutControlsProps;
   const rightPanelMaximizeShortcutLabel = shortcutLabelForCommand(
@@ -4228,11 +4204,6 @@ export default function ChatView(props: ChatViewProps) {
     worktreePath: detailsWorktreePath,
   } = activeThread;
   const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
-  const parentUserTasks = parentTasksProjection?.projection.thread.userTasks ?? [];
-  const parentUserTaskIds = new Set(parentUserTasks.map((task) => task.id));
-  const openUserTasks = (serverProjection?.thread.userTasks ?? []).filter(
-    (task) => isOpenUserTask(task) && !parentUserTaskIds.has(task.id),
-  );
 
   const content = (
     <div
@@ -4946,17 +4917,8 @@ export default function ChatView(props: ChatViewProps) {
                     contextWindow: activeContextWindow,
                   }}
                   taskList={detailsTaskList}
-                  userTasks={openUserTasks}
-                  parentUserTasks={
-                    parentTasksRef === null
-                      ? null
-                      : {
-                          threadRef: parentTasksRef,
-                          title: originTitle,
-                          tasks: parentUserTasks.filter(isOpenUserTask),
-                        }
-                  }
-                  onAnswerUserTask={canOperateThread ? answerUserTaskStable : undefined}
+                  {...userTasks.sections}
+                  onAnswerUserTask={canOperateThread ? taskAnswer.answerUserTask : undefined}
                 />
 
                 <PullRequestThreadDialogHost

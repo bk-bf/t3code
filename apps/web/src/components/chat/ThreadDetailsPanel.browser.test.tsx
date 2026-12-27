@@ -78,7 +78,7 @@ vi.mock(import("~/components/files/projectFilesQueryState"), async (importOrigin
   };
 });
 
-vi.mock(import("~/state/lanes"), async (importOriginal) => ({
+vi.mock(import("~/patch/lanes"), async (importOriginal) => ({
   ...(await importOriginal()),
   useTimelineLanes: (() => state.lanes) as never,
 }));

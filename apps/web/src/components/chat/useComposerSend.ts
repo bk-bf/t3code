@@ -1,4 +1,4 @@
-import type { LaneDispatchMode } from "./laneDispatch";
+import type { LaneDispatchMode as ComposerDispatchMode } from "../../patch/laneDispatch";
 import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -474,7 +474,7 @@ export function useComposerSend(input: ComposerSendInput) {
   };
   const onSend = async (
     e?: { preventDefault: () => void },
-    dispatchMode: LaneDispatchMode = "auto",
+    dispatchMode: ComposerDispatchMode = "auto",
     submissionIntent: ComposerSubmissionIntent = "foreground",
     directAnnotation?: {
       annotation: PreviewAnnotationPayload;

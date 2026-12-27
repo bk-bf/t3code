@@ -1,6 +1,5 @@
 import * as DateTime from "effect/DateTime";
-import type { ThreadLane } from "@t3tools/client-runtime/state/thread-lanes";
-import { laneOfRow } from "./laneRows";
+import { isLaneRowUnchanged, laneOfRow, type LaneRow } from "../../patch/laneRows";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
   selectRetainedTurnFoldAssistantIds,
@@ -725,26 +724,7 @@ type MessagesTimelineRowContent =
       inUnfoldedLane?: boolean;
       namesLane?: boolean;
     }
-  | {
-      kind: "lane";
-      id: string;
-      createdAt: string | null;
-      lane: ThreadLane;
-      messageCount: number;
-      expanded: boolean;
-      divided: boolean;
-    }
-  | {
-      kind: "lane-working";
-      id: string;
-      createdAt: string | null;
-    }
-  | {
-      kind: "lane-end";
-      id: string;
-      createdAt: string | null;
-      title: string;
-    }
+  | LaneRow
   | {
       kind: "assistant-meta";
       projectedItem?: OrchestrationV2ProjectedTurnItem;
@@ -3477,21 +3457,10 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return a.createdAt === bs.createdAt && a.text === bs.text;
     }
 
-    case "lane": {
-      const bl = b as typeof a;
-      return (
-        a.lane === bl.lane &&
-        a.messageCount === bl.messageCount &&
-        a.expanded === bl.expanded &&
-        a.divided === bl.divided
-      );
-    }
-
+    case "lane":
     case "lane-working":
-      return true;
-
     case "lane-end":
-      return a.title === (b as typeof a).title;
+      return isLaneRowUnchanged(a, b as LaneRow);
 
     case "home-widget": {
       const bw = b as typeof a;

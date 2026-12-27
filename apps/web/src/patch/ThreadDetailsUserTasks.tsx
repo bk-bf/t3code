@@ -10,26 +10,26 @@ import type { UserTask } from "@t3tools/contracts/userTasks";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { MessageCircleQuestionMarkIcon, PencilIcon, ReplyIcon, XIcon } from "lucide-react";
-import { useState, type MouseEvent } from "react";
+import { type ComponentProps, useState, type MouseEvent } from "react";
 
-import { contextMenuSourceOf } from "../../contextMenuSource";
-import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
-import { randomUUID } from "../../lib/utils";
-import { readLocalApi } from "../../localApi";
-import { useRightPanelStore } from "../../rightPanelStore";
-import { useTimelineLanes } from "../../state/lanes";
-import { threadEnvironment } from "../../state/threads";
-import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { textDirection } from "../../textDirection";
-import { isTrailingDoubleClick } from "../Sidebar.logic";
-import { ThreadRenameInput } from "../sidebar/SidebarThreadRow";
-import { Button } from "../ui/button";
-import { ScrollArea } from "../ui/scroll-area";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { toastManager } from "../ui/toast";
-import { ThreadDetailsControl } from "./ThreadDetailsControl";
-import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS } from "./threadDetailsPanelStyles";
+import { contextMenuSourceOf } from "../contextMenuSource";
+import { openAssistantCitation } from "../lib/assistantCitationNavigation";
+import { randomUUID } from "../lib/utils";
+import { readLocalApi } from "../localApi";
+import { useRightPanelStore } from "../rightPanelStore";
+import { useTimelineLanes } from "./lanes";
+import { threadEnvironment } from "../state/threads";
+import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import { textDirection } from "../textDirection";
+import { isTrailingDoubleClick } from "../components/Sidebar.logic";
+import { ThreadRenameInput } from "../components/sidebar/SidebarThreadRow";
+import { Button } from "../components/ui/button";
+import { ScrollArea } from "../components/ui/scroll-area";
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { toastManager } from "../components/ui/toast";
+import { ThreadDetailsControl } from "../components/chat/ThreadDetailsControl";
+import { ThreadDetailsSection } from "../components/chat/ThreadDetailsSection";
+import { THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS } from "../components/chat/threadDetailsPanelStyles";
 
 const citationOf = (
   threadRef: ScopedThreadRef,
@@ -235,5 +235,43 @@ export function ThreadDetailsUserTasks({
         </ul>
       </ScrollArea>
     </ThreadDetailsSection>
+  );
+}
+
+export interface UserTaskSections {
+  userTasks: ReadonlyArray<UserTask>;
+  /** What the parent of a helper chat waits for, since the sidebar counts it on the parent's row. */
+  parentUserTasks: {
+    readonly threadRef: ScopedThreadRef;
+    readonly title: string | null;
+    readonly tasks: ReadonlyArray<UserTask>;
+  } | null;
+  onAnswerUserTask: ComponentProps<typeof ThreadDetailsUserTasks>["onAnswer"];
+}
+
+export function ThreadDetailsUserTaskSections({
+  threadRef,
+  userTasks,
+  parentUserTasks,
+  onAnswerUserTask,
+}: UserTaskSections & { readonly threadRef: ScopedThreadRef }) {
+  return (
+    <div className="border-b border-border/65 empty:hidden">
+      <ThreadDetailsUserTasks
+        key={threadRef.threadId}
+        threadRef={threadRef}
+        tasks={userTasks}
+        onAnswer={onAnswerUserTask}
+      />
+      {parentUserTasks ? (
+        <ThreadDetailsUserTasks
+          key={`parent:${parentUserTasks.threadRef.threadId}`}
+          threadRef={parentUserTasks.threadRef}
+          parentTitle={parentUserTasks.title}
+          tasks={parentUserTasks.tasks}
+          onAnswer={onAnswerUserTask}
+        />
+      ) : null}
+    </div>
   );
 }

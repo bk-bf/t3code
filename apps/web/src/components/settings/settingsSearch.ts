@@ -16,6 +16,7 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import type { MessageResolver } from "../../i18n/messages";
+import { LANES_SETTING_ITEM } from "../../patch/lanesSettingItem";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
@@ -575,14 +576,7 @@ const SETTINGS_SEARCH_ITEMS = [
       ),
     ],
   },
-  {
-    id: "lanes",
-    title: msg({ context: "side chats that answer while the agent is busy" })`Lanes`,
-    to: "/settings/labs",
-    scope: "environment-defaults",
-    lanesOnly: true,
-    searchTerms: [msg("beta lanes side chat busy agent follow-up merge back parallel")],
-  },
+  LANES_SETTING_ITEM,
   {
     id: "thread-group-tint",
     title: msg("Group color background"),

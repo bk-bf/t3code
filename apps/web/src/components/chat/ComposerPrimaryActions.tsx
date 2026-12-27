@@ -29,8 +29,9 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { LaneIcon } from "./lanePresentation";
-import { resolveLaneDispatchMode, type FollowUpBehavior } from "./laneDispatch";
+import { alternateComposerDispatchAction } from "@t3tools/client-runtime/state/composer-dispatch";
+import { LaneIcon, useLaneSendCopy } from "../../patch/lanePresentation";
+import { resolveLaneDispatchMode, type FollowUpBehavior } from "../../patch/laneDispatch";
 
 interface PendingActionState {
   questionIndex: number;
@@ -356,6 +357,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       });
   const isQueuing = dispatchMode === "queue";
   const isOpeningLane = dispatchMode === "lane";
+  const laneCopy = useLaneSendCopy(followUpBehavior, isMac, alternateShortcutLabel);
+  const alternateAction = alternateComposerDispatchAction(followUpBehavior);
   const isSendDisabled = !canOperateThread || sendDisabledReason !== null;
   const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
 
@@ -475,7 +478,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         : isQueuing
           ? gt`Queue message`
           : isOpeningLane
-            ? gt`Send in a lane`
+            ? laneCopy.label
             : isRunning
               ? gt`Steer message`
               : gt`Submit message`;
@@ -493,27 +496,21 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
             : null));
   const modifier = isMac ? "⌘" : "Ctrl";
   const dispatchTooltip =
-    followUpBehavior === "steer"
-      ? opensLanes
-        ? alternateShortcutLabel
-          ? gt`Click to steer, ${{ modifier }}-click or ${{ shortcut: alternateShortcutLabel }} to open a lane`
-          : gt`Click to steer, ${{ modifier }}-click to open a lane`
-        : alternateShortcutLabel
-          ? gt`Click to steer, ${{ modifier }}-click or ${{ shortcut: alternateShortcutLabel }} to queue`
-          : gt`Click to steer, ${{ modifier }}-click to queue`
-      : opensLanes
-        ? alternateShortcutLabel
-          ? gt`Click to open a lane, ${{ modifier }}-click or ${{ shortcut: alternateShortcutLabel }} to steer`
-          : gt`Click to open a lane, ${{ modifier }}-click to steer`
-        : alternateShortcutLabel
-          ? gt`Click to queue, ${{ modifier }}-click or ${{ shortcut: alternateShortcutLabel }} to steer`
-          : gt`Click to queue, ${{ modifier }}-click to steer`;
+    alternateAction === "queue"
+      ? alternateShortcutLabel
+        ? gt`Click to steer, ${{ modifier }}-click or ${{ shortcut: alternateShortcutLabel }} to queue`
+        : gt`Click to steer, ${{ modifier }}-click to queue`
+      : alternateShortcutLabel
+        ? gt`Click to queue, ${{ modifier }}-click or ${{ shortcut: alternateShortcutLabel }} to steer`
+        : gt`Click to queue, ${{ modifier }}-click to steer`;
   const submitTooltip =
     submitStatus ??
     (compactsBeforeSend
       ? gt`Summarize ${{ tokens: compactTokens }} tokens of history, then send`
       : isRunning && !isEditingQueuedMessage && canSteer
-        ? dispatchTooltip
+        ? opensLanes
+          ? laneCopy.tooltip
+          : dispatchTooltip
         : submitLabel);
 
   const isBusyOrHeld = isSendBusy || isSendHeld;

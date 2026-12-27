@@ -1,7 +1,7 @@
 import { useGT } from "gt-react";
 
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { ComposerControl, ComposerControlIcon } from "../components/chat/ComposerControl";
 import { LaneIcon } from "./lanePresentation";
 
 export function ComposerLaneToggle(props: {

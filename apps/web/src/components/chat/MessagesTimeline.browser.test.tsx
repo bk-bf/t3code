@@ -62,7 +62,8 @@ import { TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
-import { createAssistantTextSelector, findPassages } from "@t3tools/shared/assistantCitations";
+import { createAssistantTextSelector } from "@t3tools/shared/assistantCitations";
+import { findPassages } from "@t3tools/shared/assistantPassages";
 import { toastManager } from "../ui/toast";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 

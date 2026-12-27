@@ -96,11 +96,7 @@ import {
   type PastedSecretSource,
 } from "@t3tools/client-runtime/secret-request";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  isSlashCommand,
-  isTriggerAtPromptStart,
-  serializeComposerFileLink,
-} from "@t3tools/shared/composerTrigger";
+import { isTriggerAtPromptStart, serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import {
   canFallbackLocalFileToPath,
   type FolderDropTarget,
@@ -328,13 +324,9 @@ import { toastManager } from "../ui/toast";
 import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
-import { useLaneToggleStore } from "../../laneToggleStore";
-import { ComposerLaneToggle } from "./ComposerLaneToggle";
-import {
-  resolveFollowUpBehavior,
-  resolveLaneDispatchMode,
-  type LaneDispatchMode,
-} from "./laneDispatch";
+import { ComposerLaneToggle } from "../../patch/ComposerLaneToggle";
+import type { LaneDispatchMode as ComposerDispatchMode } from "../../patch/laneDispatch";
+import { useComposerLane } from "../../patch/useComposerLane";
 import { openAssistantCitation, sideChatParentId } from "../../lib/assistantCitationNavigation";
 import { Button } from "../ui/button";
 import { closeOpenPopups } from "../ui/open-popups";
@@ -640,7 +632,7 @@ export interface ChatComposerProps {
   onCompactContext: () => void;
   onSend: (
     e?: { preventDefault: () => void },
-    dispatchMode?: LaneDispatchMode,
+    dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
   ) => void;
   onSteerNextQueuedMessage: () => boolean;
@@ -648,7 +640,7 @@ export interface ChatComposerProps {
   threadOwesWork: () => boolean;
   captureDetachedSend?: () => (
     e?: { preventDefault: () => void },
-    dispatchMode?: LaneDispatchMode,
+    dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
     directAnnotation?: {
       annotation: PreviewAnnotationPayload;
@@ -1655,17 +1647,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
 
   const isComposerApprovalState = activePendingApproval !== null;
+  const lane = useComposerLane({
+    threadKey: `${environmentId}:${activeThreadId ?? ""}`,
+    takesLanes,
+    prompt,
+  });
+  const { opensLanes, resolveDispatchMode: resolveComposerDispatchMode } = lane;
   // A send declines the approvals shown here to redirect the agent, so it steers the waiting
   // turn instead of queueing behind it. Approvals the typing guard holds stay unseen and pending.
-  const opensLanes = takesLanes && !isSlashCommand({ text: prompt, attachments: [] });
-  const laneToggleKey = `${environmentId}:${activeThreadId ?? ""}`;
-  const laneToggled = useLaneToggleStore((state) => state.onByThreadKey[laneToggleKey] === true);
-  const toggleLane = useLaneToggleStore((state) => state.toggle);
-  const followUpBehavior = resolveFollowUpBehavior({
-    approvalPending: pendingApprovals.some((approval) => !heldRequestIds.has(approval.requestId)),
-    laneToggled: opensLanes && laneToggled,
-    setting: settings.followUpBehavior,
-  });
+  const followUpBehavior = pendingApprovals.some(
+    (approval) => !heldRequestIds.has(approval.requestId),
+  )
+    ? "steer"
+    : lane.followUpBehavior(settings.followUpBehavior);
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
@@ -3005,7 +2999,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const submitComposerRef = useRef<
     (
-      dispatchMode?: LaneDispatchMode,
+      dispatchMode?: ComposerDispatchMode,
       submissionIntent?: ComposerSubmissionIntent,
       options?: { readonly afterDictation?: boolean },
     ) => void
@@ -3036,7 +3030,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const submitComposer = (
     event?: { preventDefault: () => void },
-    dispatchMode?: LaneDispatchMode,
+    dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
     options?: {
       readonly afterDictation?: boolean;
@@ -3054,8 +3048,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       const capturedDraftTarget = composerDraftTarget;
       const resolvedDispatchMode =
         dispatchMode ??
-        resolveLaneDispatchMode({
-          opensLanes,
+        resolveComposerDispatchMode({
           running: phase === "running" || phase === "connecting",
           alternateModifier: false,
           activeTurnDefault: followUpBehavior,
@@ -3192,8 +3185,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onSend(
           sendEvent,
           dispatchMode ??
-            resolveLaneDispatchMode({
-              opensLanes,
+            resolveComposerDispatchMode({
               running: phase === "running" || phase === "connecting",
               alternateModifier: false,
               activeTurnDefault: followUpBehavior,
@@ -3237,8 +3229,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event.stopImmediatePropagation();
       submitComposer(
         undefined,
-        resolveLaneDispatchMode({
-          opensLanes,
+        resolveComposerDispatchMode({
           running: phase === "running" || phase === "connecting",
           alternateModifier: intent === "alternate",
           canSteer,
@@ -3254,8 +3245,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const alternateModifier = isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
     submitComposer(
       event,
-      resolveLaneDispatchMode({
-        opensLanes,
+      resolveComposerDispatchMode({
         running,
         alternateModifier,
         activeTurnDefault: followUpBehavior,
@@ -3268,8 +3258,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const submitCitationAndSend = () => {
     return submitComposer(
       undefined,
-      resolveLaneDispatchMode({
-        opensLanes,
+      resolveComposerDispatchMode({
         running: phase === "running" || phase === "connecting",
         alternateModifier: false,
         activeTurnDefault: followUpBehavior,
@@ -5613,9 +5602,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {props.lanesAvailable && pendingPrimaryAction === null ? (
                       <ComposerLaneToggle
-                        on={laneToggled}
+                        on={lane.toggled}
                         disabled={!canOperateThread}
-                        onToggle={() => toggleLane(laneToggleKey)}
+                        onToggle={lane.toggle}
                       />
                     ) : null}
                     {speechControls}
