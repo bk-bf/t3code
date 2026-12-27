@@ -118,5 +118,5 @@ it("raises the cache versions when a cached record gains a field", () => {
       ],
     },
     "The cached fields changed. Older clients dropped the new ones when they saved, so add 1000 to each version of that record, then record its new fingerprint here.",
-  ).toEqual({ shell: [2004, -1026285969], thread: [2007, 2008, 725930410] });
+  ).toEqual({ shell: [2004, -1026285969], thread: [3007, 3008, 238596931] });
 });
