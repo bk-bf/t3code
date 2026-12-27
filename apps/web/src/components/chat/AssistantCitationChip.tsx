@@ -20,7 +20,7 @@ import {
   findAssistantCitationSourceAnchor,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
-import { useClearOfTextAnchor } from "../../patch/clearAnchorRect";
+import { resolveClearAnchorRect } from "../../patch/clearAnchorRect";
 import {
   assistantCitationRoute,
   openAssistantCitation,
@@ -316,7 +316,19 @@ export function AssistantCitationChip({
         getBoundingClientRect: () => resolveCommentAnchorRect(activeSourceAnchor),
       }
     : undefined;
-  const clearAnchor = useClearOfTextAnchor(activeSourceAnchor, popupAnchor, commentPopupRef);
+  const clearAnchor =
+    activeSourceAnchor?.clearOfText && popupAnchor
+      ? {
+          contextElement:
+            activeSourceAnchor.source.closest("[data-timeline-root]") ?? activeSourceAnchor.source,
+          getBoundingClientRect: () =>
+            resolveClearAnchorRect(
+              activeSourceAnchor,
+              popupAnchor.getBoundingClientRect(),
+              commentPopupRef.current,
+            ),
+        }
+      : undefined;
   const label = assistantCitationLabel(citation);
   const composerSourceLink = (
     <Link
