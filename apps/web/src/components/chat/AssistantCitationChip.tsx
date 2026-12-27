@@ -316,19 +316,6 @@ export function AssistantCitationChip({
         getBoundingClientRect: () => resolveCommentAnchorRect(activeSourceAnchor),
       }
     : undefined;
-  const clearAnchor =
-    activeSourceAnchor?.clearOfText && popupAnchor
-      ? {
-          contextElement:
-            activeSourceAnchor.source.closest("[data-timeline-root]") ?? activeSourceAnchor.source,
-          getBoundingClientRect: () =>
-            resolveClearAnchorRect(
-              activeSourceAnchor,
-              popupAnchor.getBoundingClientRect(),
-              commentPopupRef.current,
-            ),
-        }
-      : undefined;
   const label = assistantCitationLabel(citation);
   const composerSourceLink = (
     <Link
@@ -397,7 +384,21 @@ export function AssistantCitationChip({
                     }
                   : undefined
               }
-              anchor={clearAnchor ?? popupAnchor}
+              anchor={
+                activeSourceAnchor?.clearOfText
+                  ? () => ({
+                      contextElement:
+                        activeSourceAnchor.source.closest("[data-timeline-root]") ??
+                        activeSourceAnchor.source,
+                      getBoundingClientRect: () =>
+                        resolveClearAnchorRect(
+                          activeSourceAnchor,
+                          resolveCommentAnchorRect(activeSourceAnchor),
+                          commentPopupRef.current,
+                        ),
+                    })
+                  : popupAnchor
+              }
               initialFocus={() => {
                 const input = commentInputRef.current;
                 if (input) {
