@@ -3074,10 +3074,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return effects.find((effect) => effect.status === "pending" || effect.status === "running");
   });
 
-  // Queue positions only order messages within their lane. Keep Send now ahead of older
-  // notifications until the rewind waiter has reacquired the thread lock.
-  const rewindStarts = new Map<ThreadId, { runId: RunId; selected: boolean }>();
-
   const steerAfterStop = makeSteerAfterStop(idAllocator);
   const messageFollowUps = yield* makeMessageFollowUps({
     findThread,
@@ -3085,6 +3081,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     dispatchUnderLock: (command) => dispatchWithReceiptEffect(command),
     notifyDroppedSteerSenders: (threadId, runId) => notifyDroppedSteerSenders(threadId, runId),
   });
+
+  // Queue positions only order messages within their lane. Keep Send now ahead of older
+  // notifications until the rewind waiter has reacquired the thread lock.
+  const rewindStarts = new Map<ThreadId, { runId: RunId; selected: boolean }>();
 
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
