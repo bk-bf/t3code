@@ -57,7 +57,8 @@ import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
-import { UserTask, UserTaskChange } from "./userTasks.ts";
+import { OrchestrationV2ThreadLane } from "./threadLanes.ts";
+import { answeredTasksNote, UserTask, UserTaskUpdateCommand } from "./userTasks.ts";
 import {
   OrchestrationSearchThreadsInput,
   OrchestrationSearchThreadsResult,
@@ -255,20 +256,6 @@ export const OrchestrationV2ProviderRef = Schema.Struct({
   ordinal: Schema.optional(NonNegativeInt),
 });
 export type OrchestrationV2ProviderRef = typeof OrchestrationV2ProviderRef.Type;
-
-/**
- * Beta: a side chat that answers for a busy thread and merges back into it. The run ordinals are
- * the lane's own; 0 means none.
- */
-export const OrchestrationV2ThreadLane = Schema.Struct({
-  status: Schema.Literals(["open", "collapsed"]),
-  openedAt: IsoDateTime,
-  collapsedAt: Schema.NullOr(IsoDateTime),
-  collapsedThroughRunOrdinal: NonNegativeInt,
-  /** Up to here the parent's agent has the lane in its memory. */
-  deliveredThroughRunOrdinal: NonNegativeInt,
-});
-export type OrchestrationV2ThreadLane = typeof OrchestrationV2ThreadLane.Type;
 
 export const OrchestrationV2AppThreadLineage = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
@@ -807,13 +794,7 @@ export function withMessageSenderNote(
   },
   sentText: string,
 ): string {
-  const answered = message.context?.answeredUserTasks ?? [];
-  const text =
-    answered.length === 0
-      ? sentText
-      : `${sentText}\n\n[T3 Code: this message answers ${answered
-          .map((task) => `your task ${JSON.stringify(task.title)} (${task.id})`)
-          .join(", ")}, now closed.]`;
+  const text = sentText + answeredTasksNote(message.context?.answeredUserTasks);
   const agent = message.createdBy === "agent";
   const note =
     agent && message.linkedSender !== undefined
@@ -3846,12 +3827,7 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     toolOverrides: ThreadToolOverrides,
   }),
-  Schema.Struct({
-    type: Schema.Literal("thread.user-task.update"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    change: UserTaskChange,
-  }),
+  UserTaskUpdateCommand,
   Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),
     commandId: CommandId,

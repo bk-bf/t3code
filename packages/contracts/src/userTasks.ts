@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 import { AssistantCitation } from "./assistantCitations.ts";
-import { IsoDateTime, MessageId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  CommandId,
+  IsoDateTime,
+  MessageId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 
 export const USER_TASK_TITLE_MAX_LENGTH = 200;
 export const USER_TASK_MAX_OPEN = 20;
@@ -66,7 +72,22 @@ export const UserTaskChange = Schema.Union([
 ]);
 export type UserTaskChange = typeof UserTaskChange.Type;
 
+export const UserTaskUpdateCommand = Schema.Struct({
+  type: Schema.Literal("thread.user-task.update"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  change: UserTaskChange,
+});
+
 export const isOpenUserTask = (task: UserTask): boolean => task.closed === undefined;
 
 export const openUserTaskCount = (tasks: ReadonlyArray<UserTask> | undefined): number =>
   tasks?.filter(isOpenUserTask).length ?? 0;
+
+/** Tells the agent which of its tasks a message settled. Empty when it settled none. */
+export const answeredTasksNote = (answered: ReadonlyArray<AnsweredUserTask> | undefined): string =>
+  answered === undefined || answered.length === 0
+    ? ""
+    : `\n\n[T3 Code: this message answers ${answered
+        .map((task) => `your task ${JSON.stringify(task.title)} (${task.id})`)
+        .join(", ")}, now closed.]`;
