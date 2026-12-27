@@ -1194,7 +1194,7 @@ const make = Effect.gen(function* () {
             : "steered";
     // Dispatch writes a steer as completed at once; only a provider's later completion is a read.
     const read =
-      delivery !== "steered" || turnItem === null
+      delivery !== "steered" || turnItem === null || turnItem.lane !== undefined
         ? undefined
         : turnItem.status === "completed" &&
           turnItem.startedAt !== null &&

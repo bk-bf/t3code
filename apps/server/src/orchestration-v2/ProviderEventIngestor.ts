@@ -46,6 +46,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import { isLaunchNoticeItem } from "./NotificationMailbox.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { keptUnreadAtStop } from "./steerAfterStop.ts";
 import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failure";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { stripUnservedToolOutputImageBytes } from "./toolOutputImageBytes.ts";
@@ -919,22 +920,17 @@ export const layer: Layer.Layer<
                 return [];
               }
               const occurredAt = yield* DateTime.now;
-              const unreadAtStop =
-                input.event.status === "cancelled" &&
-                item.type === "user_message" &&
-                item.status === "pending" &&
-                (yield* projections.hasRunInterruptRequest(item.threadId, item.runId));
+              const kept = yield* keptUnreadAtStop(projections, item, input.event.status);
               return [
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
                   threadId: item.threadId,
                   payload: {
                     ...item,
-                    status: unreadAtStop ? "pending" : input.event.status,
-                    ...(unreadAtStop ? { startedAt: null } : {}),
-                    completedAt:
-                      unreadAtStop || input.event.status === "pending" ? null : occurredAt,
+                    status: input.event.status,
+                    completedAt: input.event.status === "pending" ? null : occurredAt,
                     updatedAt: occurredAt,
+                    ...kept,
                   },
                   runId: item.runId,
                   nodeId: item.nodeId,
