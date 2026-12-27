@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the lane fixtures write transcripts where the Claude CLI does
 import * as NodePath from "node:path";
 import * as NodePerfHooks from "node:perf_hooks";
 import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";

@@ -116,7 +116,7 @@ export const makeSteerAfterStop = (idAllocator: IdAllocatorV2["Service"]) => {
   const noticeHeldFollowUp = Effect.fnUntraced(function* (
     command: MessageCommand,
     source: SourceRun | undefined,
-    item: OrchestrationV2TurnItem | undefined,
+    item: OrchestrationV2TurnItem | null | undefined,
     now: DateTime.Utc,
     emit: EmitEvent,
   ) {

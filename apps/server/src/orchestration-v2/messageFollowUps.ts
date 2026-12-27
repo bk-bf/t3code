@@ -11,6 +11,7 @@ import type { KeyedLock } from "@t3tools/shared/KeyedLock";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
 
+import type { ProjectionStoreV2Error } from "./ProjectionStore.ts";
 import { userTasksAnsweredBy, userTasksClosedBy } from "./userTasks.ts";
 
 type MessageCommand = Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>;
@@ -21,11 +22,11 @@ export const makeMessageFollowUps = Effect.fnUntraced(function* <E>(deps: {
   readonly threadLocks: Pick<KeyedLock<ThreadId>, "withLock">;
   readonly dispatchUnderLock: (
     command: OrchestrationV2ServerCommand,
-  ) => Effect.Effect<unknown, unknown>;
+  ) => Effect.Effect<unknown, E>;
   readonly notifyDroppedSteerSenders: (
     threadId: ThreadId,
     runId: RunId,
-  ) => Effect.Effect<unknown, unknown>;
+  ) => Effect.Effect<unknown, E | ProjectionStoreV2Error>;
 }) {
   const afterThreadLock = yield* FiberSet.make();
 

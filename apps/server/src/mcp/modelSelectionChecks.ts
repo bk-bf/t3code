@@ -1,4 +1,5 @@
-import type { ModelSelection, ProviderOptionSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderOptionSelection } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   OrchestratorMcpFailure,
   type OrchestratorMcpScheduleTaskInput,

@@ -76,7 +76,7 @@ function claudeCachedForkPoint(
   return undefined;
 }
 
-type TranscriptRead = Effect.Effect<Pick<ClaudeTranscript, "entries"> | undefined, unknown>;
+type TranscriptRead<E> = Effect.Effect<Pick<ClaudeTranscript, "entries"> | undefined, E>;
 
 /** Where a lane's copy of the main chat starts, when that is not where a plain fork starts. */
 export const makeClaudeLaneStart = (deps: {
@@ -103,11 +103,11 @@ export const makeClaudeLaneStart = (deps: {
     );
   };
 
-  return Effect.fn("ClaudeAdapter.laneStart")(function* (
+  return Effect.fn("ClaudeAdapter.laneStart")(function* <E>(
     forkInput: ProviderAdapter.ProviderAdapterForkThreadInput,
     sessionId: string,
     upToMessageId: string | undefined,
-    transcriptRead: TranscriptRead,
+    transcriptRead: TranscriptRead<E>,
   ) {
     if (forkInput.lane === undefined) return {};
     const lane = { sinceCompaction: true };

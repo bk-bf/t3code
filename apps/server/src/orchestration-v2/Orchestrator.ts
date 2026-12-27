@@ -3075,7 +3075,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const steerAfterStop = makeSteerAfterStop(idAllocator);
-  const messageFollowUps = yield* makeMessageFollowUps({
+  const messageFollowUps = yield* makeMessageFollowUps<OrchestratorV2Error>({
     findThread,
     threadLocks: threadDispatch,
     dispatchUnderLock: (command) => dispatchWithReceiptEffect(command),
@@ -21385,10 +21385,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     recoverDelegatedTask,
     cancelDelegatedTask,
     delegatedTaskResultPending,
-    releaseFinishedLane: (threadId) =>
-      releaseFinishedLane(threadId).pipe(
+    releaseFinishedLane: Effect.fn("OrchestratorV2.releaseFinishedLane")(function (threadId) {
+      return releaseFinishedLane(threadId).pipe(
         Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
-      ),
+      );
+    }),
     interruptRunFollowingRestart,
     recoveredQuestionPending: Effect.fn("OrchestratorV2.recoveredQuestionPending")(
       function (threadId, run, pendingRuntimeRequests) {

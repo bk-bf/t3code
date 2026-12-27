@@ -1,4 +1,4 @@
-import type { HostPressureLevel } from "@t3tools/contracts/server";
+import type { HostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
 
 export const IO_SEVERE_HOLD_SAMPLES = 18;
 

@@ -12783,7 +12783,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     );
               const inView = index.visible
                 .map((row, position) => ({ ...row, position }))
-                .filter((row) => options.itemId !== undefined || !withWork || isAnswerItem(row.item))
+                .filter(
+                  (row) => options.itemId !== undefined || !withWork || isAnswerItem(row.item),
+                )
                 .filter((row) =>
                   options.itemId === undefined
                     ? options.view === "activity" ||

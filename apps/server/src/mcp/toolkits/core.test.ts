@@ -891,9 +891,7 @@ it.effect("a caller cannot rewrite a scheduled task that runs above its own mode
   );
 });
 
-it.effect.each([
-  { toolName: "t3_thread_force_stop", args: { runId: "run:active" } },
-])(
+it.effect.each([{ toolName: "t3_thread_force_stop", args: { runId: "run:active" } }])(
   "a caller cannot use $toolName on a thread that runs above its own modes",
   ({ toolName, args }) => {
     const targetThreadId = ThreadId.make("full-access-thread");
