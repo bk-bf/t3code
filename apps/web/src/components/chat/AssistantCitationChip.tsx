@@ -20,7 +20,7 @@ import {
   findAssistantCitationSourceAnchor,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
-import { resolveClearAnchorRect } from "../../patch/clearAnchorRect";
+import { useClearOfTextAnchor } from "../../patch/clearAnchorRect";
 import {
   assistantCitationRoute,
   openAssistantCitation,
@@ -310,21 +310,13 @@ export function AssistantCitationChip({
     ? {
         // Cite can sit in the margin outside the clipped text column. Use the column itself
         // so only its ancestors clip the click point and timeline scrolls still move the popup.
-        contextElement:
-          activeSourceAnchor.clickedAt || activeSourceAnchor.clearOfText
-            ? (activeSourceAnchor.source.closest("[data-timeline-root]") ??
-              activeSourceAnchor.source)
-            : activeSourceAnchor.source,
-        getBoundingClientRect: () =>
-          activeSourceAnchor.clearOfText
-            ? resolveClearAnchorRect(
-                activeSourceAnchor,
-                resolveCommentAnchorRect(activeSourceAnchor),
-                commentPopupRef.current,
-              )
-            : resolveCommentAnchorRect(activeSourceAnchor),
+        contextElement: activeSourceAnchor.clickedAt
+          ? (activeSourceAnchor.source.closest("[data-timeline-root]") ?? activeSourceAnchor.source)
+          : activeSourceAnchor.source,
+        getBoundingClientRect: () => resolveCommentAnchorRect(activeSourceAnchor),
       }
     : undefined;
+  const clearAnchor = useClearOfTextAnchor(activeSourceAnchor, popupAnchor, commentPopupRef);
   const label = assistantCitationLabel(citation);
   const composerSourceLink = (
     <Link
@@ -393,7 +385,7 @@ export function AssistantCitationChip({
                     }
                   : undefined
               }
-              anchor={popupAnchor}
+              anchor={clearAnchor ?? popupAnchor}
               initialFocus={() => {
                 const input = commentInputRef.current;
                 if (input) {

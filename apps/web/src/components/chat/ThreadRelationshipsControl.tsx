@@ -95,8 +95,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironmentQuery } from "../../state/query";
 import { AgentElapsed } from "./AgentElapsed";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
-import { LaneFamilySwitcher, resolveLaneFamily } from "../../patch/LaneFamilySwitcher";
-import { useLaneMainRef, useTimelineLanes } from "../../patch/lanes";
+import { LaneFamilySwitcher, useLaneFamily } from "../../patch/LaneFamilySwitcher";
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
 import { reconcileProjectedSubagent } from "./threadSubagentsPanel.logic";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -560,8 +559,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
   const relationshipShells = useThreadRelationshipShells(ref);
   const threadHasSubagents = useThreadHasSubagents(ref);
-  const laneMainRef = useLaneMainRef(ref);
-  const lanes = useTimelineLanes(ref);
   const hiddenKeys = useHiddenThreadKeys();
   const hidingAnywhere = useAnyEnvironmentHiding();
   const allProjects = useProjects();
@@ -730,13 +727,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   );
   const canDetach = projection ? canDetachThreadProviderSession(projection) : false;
 
-  const laneFamily = resolveLaneFamily({
-    lanes,
-    mainRef: laneMainRef,
-    currentThreadId: props.threadId,
-    shells,
-    isHidden: isHiddenRelation,
-  });
+  const laneFamily = useLaneFamily(ref, shells, isHiddenRelation);
   const {
     related = [],
     active = [],

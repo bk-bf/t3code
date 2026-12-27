@@ -13,24 +13,23 @@ import { buildThreadRouteParams } from "../threadRoutes";
 import { PullRequestGlyph } from "../components/pullRequest/pullRequestIcons";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { Spinner } from "../components/ui/spinner";
+import { useLaneMainRef, useTimelineLanes } from "./lanes";
 import { LaneSwitcher } from "./LaneSwitcher";
 import { ThreadDetailsControl } from "../components/chat/ThreadDetailsControl";
 
 /** The main chat and the lanes the switcher lists, and which rows it takes over from the lineage. */
-export function resolveLaneFamily(input: {
-  readonly lanes: ReadonlyArray<ThreadLane>;
-  readonly mainRef: ScopedThreadRef;
-  readonly currentThreadId: ThreadId;
-  readonly shells: ReadonlyArray<OrchestrationV2ThreadShell>;
-  readonly isHidden: (threadId: ThreadId) => boolean;
-}) {
-  const { mainRef } = input;
-  const lanes = switcherLanes(input.lanes, input.currentThreadId).filter(
-    (lane) => !input.isHidden(lane.threadId),
+export function useLaneFamily(
+  ref: ScopedThreadRef,
+  shells: ReadonlyArray<OrchestrationV2ThreadShell>,
+  isHidden: (threadId: ThreadId) => boolean,
+) {
+  const mainRef = useLaneMainRef(ref);
+  const lanes = switcherLanes(useTimelineLanes(ref), ref.threadId).filter(
+    (lane) => !isHidden(lane.threadId),
   );
   const main =
-    lanes.length > 0 && !input.isHidden(mainRef.threadId)
-      ? input.shells.find((thread) => thread.id === mainRef.threadId)
+    lanes.length > 0 && !isHidden(mainRef.threadId)
+      ? shells.find((thread) => thread.id === mainRef.threadId)
       : undefined;
   return {
     lanes,
