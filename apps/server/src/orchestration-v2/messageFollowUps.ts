@@ -20,9 +20,7 @@ type MessageCommand = Extract<OrchestrationV2ServerCommand, { readonly type: "me
 export const makeMessageFollowUps = Effect.fnUntraced(function* <E>(deps: {
   readonly findThread: (threadId: ThreadId) => Effect.Effect<OrchestrationV2AppThread | null, E>;
   readonly threadLocks: Pick<KeyedLock<ThreadId>, "withLock">;
-  readonly dispatchUnderLock: (
-    command: OrchestrationV2ServerCommand,
-  ) => Effect.Effect<unknown, E>;
+  readonly dispatchUnderLock: (command: OrchestrationV2ServerCommand) => Effect.Effect<unknown, E>;
   readonly notifyDroppedSteerSenders: (
     threadId: ThreadId,
     runId: RunId,
