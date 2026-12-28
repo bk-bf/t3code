@@ -42,6 +42,7 @@ import type {
   EnvironmentConnectionLease,
   RouteCheck,
 } from "@t3tools/client-runtime/connection";
+import { openUserTaskSummary, type UserTask } from "@t3tools/contracts/userTasks";
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { APP_VERSION } from "~/branding";
@@ -258,6 +259,11 @@ export interface FakeThread {
   /** Makes this a thread a linked environment's agent started, delegated from that thread. */
   readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"];
   readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"];
+  readonly userTasks?: ReadonlyArray<UserTask>;
+  /** Makes the server send only the number of open tasks with the shell. */
+  readonly countsTasksOnly?: true;
+  /** The thread's own content arrives only once this resolves; its shell row is there before. */
+  readonly arrives?: Promise<void>;
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
@@ -295,6 +301,7 @@ const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSub
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const latest = thread.runs.at(-1);
   const modelSelection = thread.modelSelection ?? MODEL;
+  const taskSummary = openUserTaskSummary(thread.userTasks);
   return {
     id: thread.id,
     projectId: PROJECT_ID,
@@ -324,6 +331,8 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
     status: latest ? "completed" : "idle",
     pendingRuntimeRequest: null,
+    openUserTaskCount: taskSummary.openUserTaskCount,
+    ...(thread.countsTasksOnly ? {} : { openUserTasks: taskSummary.openUserTasks }),
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
     hasActionableProposedPlan: false,
@@ -376,6 +385,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       settledAt: shell.settledAt,
       lastVisitedAt: AT,
       deletedAt: thread.deleted ? AT : null,
+      ...(thread.userTasks === undefined ? {} : { userTasks: thread.userTasks }),
     },
     runs: [...thread.runs],
     attempts: [],
@@ -513,7 +523,7 @@ const handlers: Record<string, RpcHandler> = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly threadId: ThreadId }) => {
     const thread = threads.find((candidate) => candidate.id === input.threadId);
     if (!thread) return Stream.never;
-    return subscribe<OrchestrationV2ThreadStreamItem>(
+    const content = subscribe<OrchestrationV2ThreadStreamItem>(
       [
         { kind: "snapshot", snapshotSequence: sequence, projection: projectionOf(thread) },
         { kind: "synchronized" },
@@ -527,6 +537,10 @@ const handlers: Record<string, RpcHandler> = {
         };
       },
     );
+    const { arrives } = thread;
+    return arrives === undefined
+      ? content
+      : Stream.unwrap(Effect.promise(() => arrives).pipe(Effect.as(content)));
   },
   [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input: { readonly threadId: ThreadId }) => {
     const rootOf = (thread: FakeThread) => parentOf(thread) ?? thread.id;

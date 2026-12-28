@@ -1197,7 +1197,8 @@ export default function ChatView(props: ChatViewProps) {
     thread: embedded ? null : activeThread,
     parentRef: originRef,
     parentTitle: originTitle,
-    tasks: serverProjection?.thread.userTasks,
+    threadRef: routeThreadDetailRef,
+    loaded: serverProjection?.thread ?? null,
   });
   // Named beside the thread when it is on another machine.
   const originEnvironmentId =

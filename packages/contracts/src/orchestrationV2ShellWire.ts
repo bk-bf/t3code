@@ -95,6 +95,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   pendingRuntimeRequest: "null",
   pendingGuestMessageCount: { default: 0 },
   openUserTaskCount: { default: 0 },
+  openUserTasks: "empty-array",
   latestVisibleMessage: "null",
   latestUserMessageAt: "null",
   latestUserAuthoredMessageAt: "null",

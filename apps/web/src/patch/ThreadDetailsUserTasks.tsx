@@ -6,18 +6,20 @@ import type { ThreadLane } from "@t3tools/client-runtime/state/thread-lanes";
 import { USER_TASK_TITLE_MAX_LENGTH } from "@t3tools/contracts/userTasks";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { UserTask } from "@t3tools/contracts/userTasks";
+import type { OpenUserTask, UserTask } from "@t3tools/contracts/userTasks";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { MessageCircleQuestionMarkIcon, PencilIcon, ReplyIcon, XIcon } from "lucide-react";
-import { type ComponentProps, useState, type MouseEvent } from "react";
+import { type ComponentProps, useEffect, useState, type MouseEvent } from "react";
 
 import { contextMenuSourceOf } from "../contextMenuSource";
+import { useStableCallback } from "../hooks/useStableCallback";
 import { openAssistantCitation } from "../lib/assistantCitationNavigation";
 import { randomUUID } from "../lib/utils";
 import { readLocalApi } from "../localApi";
 import { useRightPanelStore } from "../rightPanelStore";
 import { useTimelineLanes } from "./lanes";
+import { useQuietThreadProjection } from "../state/entities";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { textDirection } from "../textDirection";
@@ -31,9 +33,12 @@ import { ThreadDetailsControl } from "../components/chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "../components/chat/ThreadDetailsSection";
 import { THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS } from "../components/chat/threadDetailsPanelStyles";
 
+/** A task from the thread's summary comes without its passage. */
+export type ListedUserTask = OpenUserTask & Partial<Pick<UserTask, "passage">>;
+
 const citationOf = (
   threadRef: ScopedThreadRef,
-  { passage: { laneThreadId, ...passage } }: UserTask,
+  { laneThreadId, ...passage }: UserTask["passage"],
   lanes: ReadonlyArray<ThreadLane>,
 ): AssistantCitation => ({
   version: 1,
@@ -54,7 +59,7 @@ export function ThreadDetailsUserTasks({
   readonly threadRef: ScopedThreadRef;
   /** Set when the tasks belong to the parent of the open chat. */
   readonly parentTitle?: string | null;
-  readonly tasks: ReadonlyArray<UserTask>;
+  readonly tasks: ReadonlyArray<ListedUserTask>;
   /** Opens the reply box at the passage. Undefined while this client may not write to the thread. */
   readonly onAnswer: ((passage: AssistantCitation, activation: string) => void) | undefined;
 }) {
@@ -62,10 +67,28 @@ export function ThreadDetailsUserTasks({
   const navigate = useNavigate();
   const lanes = useTimelineLanes(threadRef);
   const updateUserTask = useOrchestrationCommand(threadEnvironment.updateUserTask);
-  const reveal = (task: UserTask, activation?: string) => {
+  const open = useStableCallback((passage: UserTask["passage"], answer: boolean) => {
+    const citation = citationOf(threadRef, passage, lanes);
+    const activation = answer ? randomUUID() : undefined;
+    if (activation !== undefined) onAnswer?.(citation, activation);
     // The popover covers the passage on a phone.
     useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", false);
-    openAssistantCitation(navigate, citationOf(threadRef, task, lanes), null, activation);
+    openAssistantCitation(navigate, citation, null, activation);
+  });
+  const [awaited, setAwaited] = useState<{ id: string; answer: boolean } | null>(null);
+  const loaded = useQuietThreadProjection(awaited === null ? null : threadRef);
+  const awaitedPassage = loaded?.projection.thread.userTasks?.find(
+    (task) => task.id === awaited?.id,
+  )?.passage;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a click made before the thread has loaded waits for its passage, which arrives from the server
+  useEffect(() => {
+    if (awaited === null || awaitedPassage === undefined) return;
+    setAwaited(null);
+    open(awaitedPassage, awaited.answer);
+  }, [awaited, awaitedPassage, open]);
+  const reveal = ({ id, passage }: ListedUserTask, answer = false) => {
+    setAwaited(passage === undefined ? { id, answer } : null);
+    if (passage !== undefined) open(passage, answer);
   };
   const update = (change: Parameters<typeof updateUserTask>[0]["input"]["change"]) =>
     updateUserTask({
@@ -73,15 +96,15 @@ export function ThreadDetailsUserTasks({
       input: { threadId: threadRef.threadId, change },
     });
   const [dismissedId, setDismissedId] = useState<string | null>(null);
-  const dismiss = async (task: UserTask) => {
+  const dismiss = async (task: OpenUserTask) => {
     const result = await update({ type: "close", id: task.id, by: "user" });
     if (result._tag === "Success") setDismissedId(task.id);
   };
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
-  const startRename = (task: UserTask) => {
+  const startRename = (task: OpenUserTask) => {
     if (onAnswer) setRenaming({ id: task.id, title: task.title });
   };
-  const commitRename = async (task: UserTask, title: string) => {
+  const commitRename = async (task: OpenUserTask, title: string) => {
     setRenaming(null);
     const trimmed = title.trim();
     if (trimmed === "" || trimmed === task.title) return;
@@ -94,7 +117,7 @@ export function ThreadDetailsUserTasks({
       description: error instanceof Error ? error.message : gt`An error occurred.`,
     });
   };
-  const openMenu = async (event: MouseEvent, task: UserTask) => {
+  const openMenu = async (event: MouseEvent, task: OpenUserTask) => {
     const api = readLocalApi();
     if (!api || !onAnswer) return;
     event.preventDefault();
@@ -190,11 +213,7 @@ export function ThreadDetailsUserTasks({
                           part="icon"
                           tone="muted"
                           aria-label={gt`Answer ${{ title: task.title }}`}
-                          onClick={() => {
-                            const activation = randomUUID();
-                            onAnswer(citationOf(threadRef, task, lanes), activation);
-                            reveal(task, activation);
-                          }}
+                          onClick={() => reveal(task, true)}
                         />
                       }
                     >
@@ -239,12 +258,12 @@ export function ThreadDetailsUserTasks({
 }
 
 export interface UserTaskSections {
-  userTasks: ReadonlyArray<UserTask>;
+  userTasks: ReadonlyArray<ListedUserTask>;
   /** What the parent of a helper chat waits for, since the sidebar counts it on the parent's row. */
   parentUserTasks: {
     readonly threadRef: ScopedThreadRef;
     readonly title: string | null;
-    readonly tasks: ReadonlyArray<UserTask>;
+    readonly tasks: ReadonlyArray<ListedUserTask>;
   } | null;
   onAnswerUserTask: ComponentProps<typeof ThreadDetailsUserTasks>["onAnswer"];
 }
