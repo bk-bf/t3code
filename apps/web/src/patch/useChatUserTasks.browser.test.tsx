@@ -67,6 +67,39 @@ it("lists a chat's tasks before the chat has arrived, and answers one once it ha
   expect(toast).not.toHaveBeenCalled();
 });
 
+it("does not bring back a task that was dismissed while another chat was open", async () => {
+  const thread = threadWithTask("tasks-return", "Merge the faster path?");
+  const other = threadWithHistory("tasks-other", 1);
+  using _environment = installFakeEnvironment([thread, other]);
+  await page.viewport(1440, 900);
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const open = (threadId: string) =>
+    app.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId },
+    });
+  await expect.element(answerOf(thread)).toBeVisible();
+  await expect.element(taskButton("Merge the faster path?")).toBeVisible();
+  await open(other.id);
+  await expect.element(answerOf(other)).toBeVisible();
+
+  const { promise: arrives, resolve: arrive } = heldBack();
+  const dismissed = {
+    ...thread,
+    userTasks: thread.userTasks.map((task) => ({
+      ...task,
+      closed: { at: "2026-12-28T12:00:00.000Z", by: "user" as const },
+    })),
+    arrives,
+  };
+  using _changed = installFakeEnvironment([dismissed, other]);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await open(thread.id);
+  await expect.element(answerOf(thread)).toBeVisible();
+  await expect.element(taskButton("Merge the faster path?")).not.toBeInTheDocument();
+  arrive();
+});
+
 it("lists the parent's tasks in a helper chat without loading the parent", async () => {
   const { promise: arrives, resolve: arrive } = heldBack();
   const parent = { ...threadWithTask("tasks-parent", "Pick the title?"), arrives };

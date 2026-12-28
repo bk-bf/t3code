@@ -1,15 +1,16 @@
+import { useAtomValue } from "@effect/atom-react";
+import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { shellSnapshotSequence } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { isOpenUserTask } from "@t3tools/contracts/userTasks";
-import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import * as Atom from "effect/reactivity/Atom";
 
-import {
-  useQuietThreadProjection,
-  useQuietThreadShellSelector,
-  useThreadStatus,
-  useThreadUpdatedAt,
-} from "../state/entities";
+import { useQuietThreadProjection, useQuietThreadShellSelector } from "../state/entities";
+import { environmentShell } from "../state/shell";
+import { environmentThreadDetails, environmentThreadShells } from "../state/threads";
 import type { ListedUserTask, UserTaskSections } from "./ThreadDetailsUserTasks";
 
 const selectOpenUserTaskCount = (shell: EnvironmentThreadShell | null) =>
@@ -23,37 +24,49 @@ const selectSummaryTasks = (
   return tasks !== undefined && tasks.length === (shell?.openUserTaskCount ?? 0) ? tasks : null;
 };
 
-const selectSummaryTime = (shell: EnvironmentThreadShell | null) =>
-  shell === null ? 0 : DateTime.toEpochMillis(shell.source.updatedAt);
+const NOT_AHEAD_ATOM = Atom.make(false);
+
+/**
+ * Whether the summary has later tasks than the chat's content. Only the event sequences tell: a
+ * chat opened again stays "live" until it learns that it is behind, and a task that is added or
+ * closed leaves the thread's update time alone.
+ */
+const summaryIsAheadAtomFamily = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  return Atom.make((get) => {
+    const { data, sequence } = get(environmentThreadDetails.stateAtom(ref));
+    const applied = shellSnapshotSequence(get(environmentShell.stateValueAtom(ref.environmentId)));
+    if (applied === undefined || applied <= sequence) return false;
+    const summary = selectSummaryTasks(get(environmentThreadShells.quietThreadShellAtom(ref)));
+    const loaded = Option.getOrNull(data)?.thread.userTasks?.filter(isOpenUserTask) ?? [];
+    return (
+      summary !== null &&
+      (summary.length !== loaded.length ||
+        summary.some(({ id, title }, i) => id !== loaded[i]?.id || title !== loaded[i]?.title))
+    );
+  }).pipe(Atom.withLabel(`web-summary-is-ahead:${key}`));
+});
 
 type LoadedTasks = Pick<OrchestrationV2AppThread, "userTasks"> | null;
 
-/** The summary's tasks until the chat itself is live, or was saved no earlier than the summary. */
 export function currentUserTasks(input: {
   readonly summary: ReadonlyArray<ListedUserTask> | null;
-  readonly summaryTime: number;
+  readonly summaryIsAhead: boolean;
   readonly loaded: LoadedTasks;
-  readonly loadedTime: number;
-  readonly live: boolean;
 }): ReadonlyArray<ListedUserTask> {
-  const { summary, summaryTime, loaded, loadedTime, live } = input;
-  if (summary !== null && (loaded === null || (!live && loadedTime < summaryTime))) return summary;
+  const { summary, summaryIsAhead, loaded } = input;
+  if (summary !== null && (loaded === null || summaryIsAhead)) return summary;
   return loaded?.userTasks?.filter(isOpenUserTask) ?? [];
 }
 
-function useCurrentUserTasks(ref: ScopedThreadRef | null, loaded: LoadedTasks) {
-  const live = useThreadStatus(ref) === "live";
-  // Both times move with every streamed message, so a live chat does not read them.
-  const undecidedRef = live || loaded === null ? null : ref;
-  const loadedAt = useThreadUpdatedAt(undecidedRef);
-  return currentUserTasks({
+const useCurrentUserTasks = (ref: ScopedThreadRef | null, loaded: LoadedTasks) =>
+  currentUserTasks({
     summary: useQuietThreadShellSelector(ref, selectSummaryTasks),
-    summaryTime: useQuietThreadShellSelector(undecidedRef, selectSummaryTime),
+    summaryIsAhead: useAtomValue(
+      ref === null || loaded === null ? NOT_AHEAD_ATOM : summaryIsAheadAtomFamily(threadKey(ref)),
+    ),
     loaded,
-    loadedTime: loadedAt === null ? 0 : DateTime.toEpochMillis(loadedAt),
-    live,
   });
-}
 
 /** The open tasks of a chat, and for a helper chat those of the chat it works for. */
 export function useChatUserTasks(input: {
