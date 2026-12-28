@@ -1,4 +1,4 @@
-import { openUserTaskCount } from "@t3tools/contracts/userTasks";
+import { openUserTaskCount, openUserTaskSummary } from "@t3tools/contracts/userTasks";
 import { answerItemRows, isAnswerItem } from "./answerItems.ts";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
@@ -2741,7 +2741,7 @@ export function threadShellFromProjection(
     ),
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
-    openUserTaskCount: openUserTaskCount(projection.thread.userTasks),
+    ...openUserTaskSummary(projection.thread.userTasks),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
@@ -3034,7 +3034,7 @@ function shellFromState(input: {
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
-    openUserTaskCount: openUserTaskCount(input.state.thread.userTasks),
+    ...openUserTaskSummary(input.state.thread.userTasks),
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,

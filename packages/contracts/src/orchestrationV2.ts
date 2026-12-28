@@ -58,7 +58,7 @@ import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
 import { OrchestrationV2ThreadLane, ThreadLaneUpdateCommand } from "./threadLanes.ts";
-import { answeredTasksNote, UserTask, UserTaskUpdateCommand } from "./userTasks.ts";
+import { answeredTasksNote, OpenUserTask, UserTask, UserTaskUpdateCommand } from "./userTasks.ts";
 import {
   OrchestrationSearchThreadsInput,
   OrchestrationSearchThreadsResult,
@@ -2871,6 +2871,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   pendingGuestMessageCount: Schema.optional(NonNegativeInt),
   /** Tasks waiting for the user. Absent from servers without them. */
   openUserTaskCount: Schema.optional(NonNegativeInt),
+  openUserTasks: Schema.optional(Schema.Array(OpenUserTask)),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummary),
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
@@ -2968,6 +2969,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   ),
   pendingGuestMessageCount: OrchestrationV2ThreadShell.fields.pendingGuestMessageCount,
   openUserTaskCount: OrchestrationV2ThreadShell.fields.openUserTaskCount,
+  openUserTasks: OrchestrationV2ThreadShell.fields.openUserTasks,
   latestVisibleMessage: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestVisibleMessage),
   latestUserMessageAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestUserMessageAt),
   latestUserAuthoredMessageAt: OrchestrationV2ThreadShell.fields.latestUserAuthoredMessageAt,

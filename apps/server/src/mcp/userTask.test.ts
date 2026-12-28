@@ -356,6 +356,9 @@ const server = Effect.fn("userTaskTest.server")(function* (
       waiting: threads
         .getThreadShell(threadId)
         .pipe(Effect.map((shell) => shell?.openUserTaskCount)),
+      summary: threads
+        .getThreadShell(threadId)
+        .pipe(Effect.map((shell) => shell?.openUserTasks)),
       waitingWhenSettling: projections
         .getSettlementCandidates(threadId)
         .pipe(Effect.map(([candidate]) => candidate?.openUserTaskCount)),
@@ -439,11 +442,13 @@ it.live("a task keeps its passage over a restart and closes on the user's answer
     const [task] = yield* test.tasks;
     assert.strictEqual(yield* test.waiting, 1);
     assert.strictEqual(yield* test.waitingWhenSettling, 1);
+    assert.deepStrictEqual(yield* test.summary, [{ id: task!.id, title: task!.title }]);
     const answerId = yield* test.send(citing(task!, "yes, delete it"));
     yield* test.ended(answerId, "completed");
     const [answered] = yield* test.tasks;
     assert.deepInclude(answered?.closed, { by: "answer", messageId: answerId });
     assert.strictEqual(yield* test.waiting, 0);
+    assert.deepStrictEqual(yield* test.summary, []);
     const received = (yield* test.turns).at(-1)!.text;
     assert.include(received, "yes, delete it");
     assert.include(received, `your task "Delete the old cache?" (${task!.id}), now closed`);

@@ -42,7 +42,11 @@ export const UserTask = Schema.Struct({
 });
 export type UserTask = typeof UserTask.Type;
 
-export const AnsweredUserTask = Schema.Struct({ id: UserTaskId, title: UserTask.fields.title });
+/** An open task as the thread's summary carries it, before the thread itself has loaded. */
+export const OpenUserTask = Schema.Struct({ id: UserTaskId, title: UserTask.fields.title });
+export type OpenUserTask = typeof OpenUserTask.Type;
+
+export const AnsweredUserTask = OpenUserTask;
 export type AnsweredUserTask = typeof AnsweredUserTask.Type;
 
 export const UserTaskChange = Schema.Union([
@@ -83,6 +87,13 @@ export const isOpenUserTask = (task: UserTask): boolean => task.closed === undef
 
 export const openUserTaskCount = (tasks: ReadonlyArray<UserTask> | undefined): number =>
   tasks?.filter(isOpenUserTask).length ?? 0;
+
+export const openUserTaskSummary = (tasks: ReadonlyArray<UserTask> | undefined) => {
+  const openUserTasks = (tasks ?? [])
+    .filter(isOpenUserTask)
+    .map(({ id, title }): OpenUserTask => ({ id, title }));
+  return { openUserTaskCount: openUserTasks.length, openUserTasks };
+};
 
 /** Tells the agent which of its tasks a message settled. Empty when it settled none. */
 export const answeredTasksNote = (answered: ReadonlyArray<AnsweredUserTask> | undefined): string =>
