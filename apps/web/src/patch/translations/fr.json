@@ -38,7 +38,13 @@
   "7f607a33aa42ad94": "bêta lanes discussion annexe agent occupé relance fusionner parallèle",
   "b06732ed89da9449": [["count", "plural", { "one": [["count"], " lane ouverte"], "other": [["count"], " lanes ouvertes"] }]],
   "ccbb88f35613c372": [["count", "plural", { "one": [["count"], " tâche pour vous"], "other": [["count"], " tâches pour vous"] }]],
-  "c0853c3440917379": ["Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Une relance en file d’attente ouvre une lane. Appuyez sur ", ["modifier"], " + Enter pour les prompts sur une ligne ou sur ", ["modifier"], " + Shift + Enter pour les prompts multilignes afin de faire l’inverse pour un message."],
+  "c0853c3440917379": [
+    "Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Une relance en file d’attente ouvre une lane. Appuyez sur ",
+    ["modifier"],
+    " + Enter pour les prompts sur une ligne ou sur ",
+    ["modifier"],
+    " + Shift + Enter pour les prompts multilignes afin de faire l’inverse pour un message."
+  ],
   "f34842f383265dbe": ["Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Une relance en file d’attente ouvre une lane. Appuyez sur ", ["modifier"], " + Shift + Enter pour faire l’inverse pour un message."],
   "5487297ce1249a3b": ["Mettez les relances en file d’attente pendant que l’agent travaille, ou réorientez l’exécution en cours. Une relance en file d’attente ouvre une lane. Appuyez sur ", ["modifier"], " + Enter pour faire l’inverse pour un message."],
   "696b026b87e24dcc": "La zone de saisie n’est pas prête",

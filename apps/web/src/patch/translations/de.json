@@ -38,7 +38,13 @@
   "7f607a33aa42ad94": "beta lanes nebenchat beschäftigter agent folgenachricht zusammenführen parallel",
   "b06732ed89da9449": [["count", "plural", { "one": [["count"], " Lane offen"], "other": [["count"], " Lanes offen"] }]],
   "ccbb88f35613c372": [["count", "plural", { "one": [["count"], " Aufgabe für dich"], "other": [["count"], " Aufgaben für dich"] }]],
-  "c0853c3440917379": ["Folgenachrichten einreihen, während der Agent läuft, oder die aktuelle Runde umlenken. Eine eingereihte Folgenachricht öffnet eine Lane. Drücke ", ["modifier"], " + Enter bei einzeiligen Prompts oder ", ["modifier"], " + Shift + Enter bei mehrzeiligen Prompts, um für eine Nachricht das Gegenteil zu tun."],
+  "c0853c3440917379": [
+    "Folgenachrichten einreihen, während der Agent läuft, oder die aktuelle Runde umlenken. Eine eingereihte Folgenachricht öffnet eine Lane. Drücke ",
+    ["modifier"],
+    " + Enter bei einzeiligen Prompts oder ",
+    ["modifier"],
+    " + Shift + Enter bei mehrzeiligen Prompts, um für eine Nachricht das Gegenteil zu tun."
+  ],
   "f34842f383265dbe": ["Folgenachrichten einreihen, während der Agent läuft, oder die aktuelle Runde umlenken. Eine eingereihte Folgenachricht öffnet eine Lane. Drücke ", ["modifier"], " + Shift + Enter, um für eine Nachricht das Gegenteil zu tun."],
   "5487297ce1249a3b": ["Folgenachrichten einreihen, während der Agent läuft, oder die aktuelle Runde umlenken. Eine eingereihte Folgenachricht öffnet eine Lane. Drücke ", ["modifier"], " + Enter, um für eine Nachricht das Gegenteil zu tun."],
   "696b026b87e24dcc": "Das Eingabefeld ist nicht bereit",

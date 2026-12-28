@@ -38,7 +38,13 @@
   "7f607a33aa42ad94": "beta lanes chat paralelo agente ocupado acompanhamento mesclar",
   "b06732ed89da9449": [["count", "plural", { "one": [["count"], " lane aberta"], "other": [["count"], " lanes abertas"] }]],
   "ccbb88f35613c372": [["count", "plural", { "one": [["count"], " tarefa para você"], "other": [["count"], " tarefas para você"] }]],
-  "c0853c3440917379": ["Enfileire mensagens de acompanhamento enquanto o agente trabalha ou direcione a execução atual. Uma mensagem enfileirada abre uma lane. Pressione ", ["modifier"], " + Enter em prompts de uma linha ou ", ["modifier"], " + Shift + Enter em prompts de várias linhas para fazer o contrário em uma mensagem."],
+  "c0853c3440917379": [
+    "Enfileire mensagens de acompanhamento enquanto o agente trabalha ou direcione a execução atual. Uma mensagem enfileirada abre uma lane. Pressione ",
+    ["modifier"],
+    " + Enter em prompts de uma linha ou ",
+    ["modifier"],
+    " + Shift + Enter em prompts de várias linhas para fazer o contrário em uma mensagem."
+  ],
   "f34842f383265dbe": ["Enfileire mensagens de acompanhamento enquanto o agente trabalha ou direcione a execução atual. Uma mensagem enfileirada abre uma lane. Pressione ", ["modifier"], " + Shift + Enter para fazer o contrário em uma mensagem."],
   "5487297ce1249a3b": ["Enfileire mensagens de acompanhamento enquanto o agente trabalha ou direcione a execução atual. Uma mensagem enfileirada abre uma lane. Pressione ", ["modifier"], " + Enter para fazer o contrário em uma mensagem."],
   "696b026b87e24dcc": "O editor de mensagens não está pronto",
