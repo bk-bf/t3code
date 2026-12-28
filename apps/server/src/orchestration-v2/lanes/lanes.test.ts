@@ -1800,6 +1800,172 @@ it.effect("the main chat holds an open lane's opening message alone until each m
   }).pipe(Effect.scoped),
 );
 
+const inMainChatOrder = (test: Effect.Success<ReturnType<typeof setup>>) =>
+  test.main.pipe(
+    Effect.map(({ visibleTurnItems, runs }) =>
+      visibleTurnItems.flatMap(({ item }) =>
+        item.type === "user_message" || item.type === "assistant_message"
+          ? [
+              {
+                text: item.text,
+                startedAt: DateTime.toEpochMillis(item.startedAt!),
+                run: runs.find((run) => run.id === item.runId)?.ordinal,
+              },
+            ]
+          : [],
+      ),
+    ),
+  );
+
+const mainSays = Effect.fn("lanesTest.mainSays")(function* (
+  test: Effect.Success<ReturnType<typeof setup>>,
+  text: string,
+) {
+  yield* test.idle;
+  yield* TestClock.adjust("1 second");
+  const run = (yield* test.main).runs.at(-1)!;
+  const now = yield* DateTime.now;
+  yield* test.eventSink.write({
+    events: [
+      {
+        id: EventId.make(`says:${text}`),
+        type: "turn-item.updated",
+        threadId: mainId,
+        runId: run.id,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make(`turn-item:${text}`),
+          threadId: mainId,
+          runId: run.id,
+          nodeId: run.rootNodeId,
+          providerThreadId: run.providerThreadId,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          type: "assistant_message",
+          messageId: MessageId.make(`says:${text}`),
+          text,
+          streaming: false,
+        } satisfies OrchestrationV2TurnItem,
+      },
+    ],
+  });
+  yield* TestClock.adjust("1 second");
+});
+
+const laneRunIs = (
+  test: Effect.Success<ReturnType<typeof setup>>,
+  lane: ThreadId,
+  text: string,
+  status: "running" | "completed",
+) =>
+  test
+    .until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.threadId === lane &&
+        event.payload.userMessageId.endsWith(`message:${text}`) &&
+        event.payload.status === status,
+    )
+    .pipe(Effect.andThen(test.idle));
+
+it.effect("merged messages of two lanes stand in time order among the main chat's own", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    const lane = test.lane("first");
+    yield* test.send("first");
+    yield* test.turnRunning(lane);
+    yield* test.send("second", { threadId: lane });
+    yield* mainSays(test, "main 1");
+    yield* test.release("first");
+    yield* laneRunIs(test, lane, "first", "completed");
+    yield* laneRunIs(test, lane, "second", "running");
+    yield* mainSays(test, "main 2");
+    yield* test.send("other lane");
+    yield* test.laneWas("other lane", "collapsed");
+    yield* mainSays(test, "main 3");
+    assert.notInclude(
+      (yield* inMainChatOrder(test)).map(({ text }) => text),
+      "Answer to first",
+    );
+    yield* test.release("second");
+    yield* test.laneWas("first", "collapsed");
+    yield* mainSays(test, "main 4");
+    yield* test.send("follow-up", { threadId: lane });
+    yield* laneRunIs(test, lane, "follow-up", "completed");
+    yield* mainSays(test, "main 5");
+
+    const chat = yield* inMainChatOrder(test);
+    assert.deepEqual(
+      chat.map(({ text }) => text),
+      [
+        "build",
+        "first",
+        "main 1",
+        "Answer to first",
+        "second",
+        "main 2",
+        "other lane",
+        "Answer to other lane",
+        "main 3",
+        "Answer to second",
+        "main 4",
+        "follow-up",
+        "Answer to follow-up",
+        "main 5",
+      ],
+    );
+    const times = chat.map(({ startedAt }) => startedAt);
+    assert.deepEqual(
+      times,
+      times.toSorted((left, right) => left - right),
+    );
+    for (const merge of (yield* test.events).filter(({ event }) => event === "collapse_queued")) {
+      assert.deepInclude(merge, { uncopiedMessageCount: 0, copiesInOrder: true });
+    }
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a lane that merges in a later turn leaves its earlier messages in the earlier one", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    const lane = test.lane("first");
+    yield* test.send("first");
+    yield* test.turnRunning(lane);
+    yield* test.send("second", { threadId: lane });
+    yield* test.release("first");
+    yield* laneRunIs(test, lane, "first", "completed");
+    yield* mainSays(test, "main 1");
+    yield* test.endTurn("build");
+    yield* test.send("next turn");
+    yield* test.until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.threadId === mainId &&
+        event.payload.ordinal === 2 &&
+        event.payload.status === "completed",
+    );
+    yield* test.release("second");
+    yield* test.laneWas("first", "collapsed");
+
+    const chat = yield* inMainChatOrder(test);
+    const placeOf = (text: string) => {
+      const index = chat.findIndex((message) => message.text === text);
+      return { index, run: chat[index]?.run };
+    };
+    assert.isBelow(placeOf("Answer to first").index, placeOf("main 1").index);
+    assert.equal(placeOf("Answer to first").run, 1);
+    assert.isBelow(placeOf("next turn").index, placeOf("Answer to second").index);
+    assert.equal(placeOf("Answer to second").run, 2);
+  }).pipe(Effect.scoped),
+);
+
 it.effect("Claude gets a merge after its own tool calls, not after a subagent's", () =>
   Effect.gen(function* () {
     const parts = ["part one", "part two"];

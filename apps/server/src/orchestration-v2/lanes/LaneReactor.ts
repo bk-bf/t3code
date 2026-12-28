@@ -34,6 +34,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as EventSink from "../EventSink.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
+import * as TurnItemPositionStore from "../TurnItemPositionStore.ts";
 import { LaneHub } from "./LaneHub.ts";
 import {
   isAgentStep,
@@ -51,6 +52,7 @@ import {
 } from "./laneRecord.ts";
 import { LIVE_RUN_STATUSES } from "./LaneRouter.ts";
 import { LANE_MERGE_ITEM_TYPES, laneMergeText, LEFT_WORK_WAKE, postAsMessage } from "./laneText.ts";
+import { makeLanePlaces } from "./lanePlaces.ts";
 import { makeMainChatWatch } from "./mainChatWatch.ts";
 import { LANE_TEXT_CHARS_PER_TOKEN, makeTurnTokenReader } from "./turnTokens.ts";
 
@@ -84,7 +86,7 @@ const fitsTimeOrder = (spans: ReadonlyArray<TimeSpan>) => {
   });
 };
 
-const sentToRead = (item: LaneMessage): TimeSpan => [
+const startToDone = (item: LaneMessage): TimeSpan => [
   ms(item.startedAt ?? item.completedAt ?? item.updatedAt),
   doneAtMs(item),
 ];
@@ -107,11 +109,14 @@ const inTimeOrder = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
   fitsTimeOrder(
     items.flatMap((item, index): ReadonlyArray<TimeSpan> => {
       if (item.startedAt === null) return [];
-      if (item.type === "user_message" && item.status === "completed") return [sentToRead(item)];
+      if (item.type === "user_message" && item.status === "completed") return [startToDone(item)];
       if (isLaneMessage(item)) return [writtenToStored(item, item.startedAt, items[index + 1])];
       return [[ms(item.startedAt), ms(item.startedAt)]];
     }),
   );
+
+const isSaid = (item: LaneMessage) =>
+  item.type === "user_message" ? isDone(item) : item.text.trim() !== "";
 
 const copyIdOf = (item: LaneMessage) => TurnItemId.make(`lane-copy:${item.id}`);
 
@@ -190,12 +195,14 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const sql = yield* SqlClient.SqlClient;
   const hub = yield* LaneHub;
+  const places = makeLanePlaces(yield* TurnItemPositionStore.TurnItemPositionStoreV2, sql);
   const write = yield* makeLaneEventLog;
   const outputs = yield* Queue.unbounded<Effect.Effect<void>>();
   const releases = yield* FiberMap.make<ThreadId>();
 
   const parentOfLane = new Map<ThreadId, ThreadId>();
   const mirrored = new Set<TurnItemId>();
+  const placed = new Map<TurnItemId, number>();
   const answeredRuns = new Set<RunId>();
   const endedRuns = new Set<RunId>();
   const startedRuns = new Set<RunId>();
@@ -228,6 +235,32 @@ const make = Effect.gen(function* () {
       }),
     ).pipe(Effect.andThen(Effect.logWarning("lane step failed", { laneThreadId, stage, cause })));
 
+  const currentRun = Effect.fn("LaneReactor.currentRun")(function* (parentThreadId: ThreadId) {
+    const parent = yield* projections.getThreadRecords(parentThreadId, ["runs"], {
+      runStatuses: ["preparing", "starting", "running", "waiting"],
+      includeLatestExecutedRun: true,
+    });
+    if (parent.thread.deletedAt !== null) return undefined;
+    return (
+      parent.runs.find((candidate) => LIVE_RUN_STATUSES.has(candidate.status)) ??
+      latestExecutedRun(parent.runs) ??
+      undefined
+    );
+  });
+
+  const keepPlace = Effect.fn("LaneReactor.keepPlace")(function* (item: LaneMessage) {
+    const parentThreadId = parentOfLane.get(item.threadId);
+    if (parentThreadId === undefined || isRoutedLaneMessage(item.messageId)) return;
+    const placedAt = placed.get(item.id);
+    const readAt = item.type === "user_message" ? doneAtMs(item) : 0;
+    const readAgain = placedAt !== undefined && placedAt < readAt && !mirrored.has(item.id);
+    if (placedAt !== undefined && !readAgain) return;
+    const run = yield* currentRun(parentThreadId);
+    if (run === undefined) return;
+    yield* places.keep({ threadId: parentThreadId, turnItemId: copyIdOf(item), run, readAgain });
+    placed.set(item.id, readAt);
+  });
+
   const mirror = Effect.fn("LaneReactor.mirror")(function* (
     laneThreadId: ThreadId,
     parentThreadId: ThreadId,
@@ -241,16 +274,14 @@ const make = Effect.gen(function* () {
       )
       .toSorted((left, right) => doneAtMs(left) - doneAtMs(right));
     if (missing.length === 0) return;
-    const parent = yield* projections.getThreadRecords(parentThreadId, ["runs"], {
-      runStatuses: ["preparing", "starting", "running", "waiting"],
-      includeLatestExecutedRun: true,
-    });
-    if (parent.thread.deletedAt !== null) return;
-    const run =
-      parent.runs.find((candidate) => LIVE_RUN_STATUSES.has(candidate.status)) ??
-      latestExecutedRun(parent.runs);
-    if (run === null || run === undefined) return;
+    const current = yield* currentRun(parentThreadId);
+    if (current === undefined) return;
     for (const item of missing) {
+      const placedIn = yield* places.runOf(parentThreadId, copyIdOf(item));
+      const run =
+        (placedIn === undefined || placedIn === current.id
+          ? undefined
+          : yield* projections.getRun(parentThreadId, placedIn)) ?? current;
       const copy = parentCopy({
         item,
         parentThreadId,
@@ -319,7 +350,7 @@ const make = Effect.gen(function* () {
       else {
         copies.push({
           ordinal: row.ordinal,
-          span: item.type === "user_message" ? sentToRead(item) : [doneAtMs(item), doneAtMs(item)],
+          span: startToDone(item),
         });
       }
     }
@@ -694,6 +725,9 @@ const make = Effect.gen(function* () {
           if (item.type === "assistant_message" && item.runId !== null && item.text.trim() !== "") {
             yield* reportFirstOutput(event.threadId, item.runId);
           }
+          if (isSaid(item)) {
+            yield* keepPlace(item).pipe(Effect.catchCause(failed(event.threadId, "mirror")));
+          }
           if (!isDone(item)) return;
           yield* copyMerged(item).pipe(Effect.catchCause(failed(event.threadId, "mirror")));
           if (event.payload.type === "dynamic_tool") return;
@@ -891,4 +925,6 @@ const make = Effect.gen(function* () {
   return { start, handle, drain } satisfies LaneReactor["Service"];
 });
 
-export const layer = Layer.effect(LaneReactor, make);
+export const layer = Layer.effect(LaneReactor, make).pipe(
+  Layer.provide(TurnItemPositionStore.layer),
+);
