@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderFailure,
   OrchestrationV2ServerCommand,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
@@ -78,6 +79,11 @@ const setup = Effect.fn("lanesTest.setup")(function* (
   const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
   const holds = new Map<string, Deferred.Deferred<void>>();
   const replies = new Map<string, string>();
+  const failures = new Map<ThreadId, OrchestrationV2ProviderFailure>();
+  const failureOf = (providerTurnId: string | null) =>
+    [...failures].find(([threadId]) =>
+      providerTurnId?.startsWith(`provider-turn:${threadId}:`),
+    )?.[1];
   const contexts = new Map<ThreadId, () => string | undefined>();
   const lastLine = (text: string) => text.trim().split("\n").at(-1)!;
   for (const key of ["build", "first", "second"]) holds.set(key, yield* Deferred.make<void>());
@@ -110,6 +116,25 @@ const setup = Effect.fn("lanesTest.setup")(function* (
         Effect.tap(() => openProcess(input.threadId)),
         Effect.map((session) => ({
           ...session,
+          events: session.events.pipe(
+            Stream.filter(
+              (event) =>
+                event.type !== "turn_item.updated" ||
+                failureOf(event.turnItem.providerTurnId) === undefined,
+            ),
+            Stream.map((event) => {
+              if (event.type !== "turn.terminal" || event.status !== "completed") return event;
+              const failure = failureOf(event.providerTurnId);
+              return failure === undefined
+                ? event
+                : {
+                    ...event,
+                    status: "failed" as const,
+                    failure,
+                    failureItemOrdinal: event.runOrdinal * 100 + 1,
+                  };
+            }),
+          ),
           providerSession: { ...session.providerSession, capabilities },
           hasPendingBackgroundWork: Effect.sync(() => working.has(input.threadId)),
           resumeThread: (resume) => {
@@ -306,6 +331,7 @@ const setup = Effect.fn("lanesTest.setup")(function* (
         processes.filter((process) => process.threadId === threadId),
       resumed,
       replies,
+      failures,
       until,
       send,
       turnRunning,
@@ -1577,6 +1603,9 @@ it.effect("a stopped lane stays open and reports the failure until it is merged 
         event.threadId === lane &&
         event.payload.status === "interrupted",
     );
+    yield* test.idle;
+    assert.equal((yield* test.projections.getThread(lane)).lineage.lane?.status, "open");
+    assert.isUndefined(takeAll(() => test.takeContext(mainId))[0]);
     yield* test.orchestrator.dispatch({
       type: "thread.merge_back",
       commandId: CommandId.make("merge-lane"),
@@ -1591,6 +1620,111 @@ it.effect("a stopped lane stays open and reports the failure until it is merged 
       (yield* test.events).find((event) => event.event === "failed"),
       { stage: "run", reason: "interrupted", laneThreadId: lane, mainThreadId: mainId },
     );
+  }).pipe(Effect.scoped),
+);
+
+const failure = (failureClass: OrchestrationV2ProviderFailure["class"]) => ({
+  class: failureClass,
+  message: "getaddrinfo ENOTFOUND api.example.invalid",
+  code: null,
+  retryable: null,
+});
+
+const failLane = Effect.fn("lanesTest.failLane")(function* (
+  test: Effect.Success<ReturnType<typeof setup>>,
+  failureClass: OrchestrationV2ProviderFailure["class"],
+) {
+  const lane = test.lane("first");
+  yield* test.turnRunning(lane);
+  test.failures.set(lane, failure(failureClass));
+  yield* test.release("first");
+  yield* test.until(
+    (event) =>
+      event.type === "run.updated" &&
+      event.threadId === lane &&
+      event.payload.status === "failed",
+  );
+  yield* test.idle;
+});
+
+const assertFailedLane = (text: string | undefined, failureClass: string) => {
+  assert.include(text, "User: first");
+  assert.include(text, `Why it failed: ${failureClass}: getaddrinfo ENOTFOUND`);
+  assert.include(text, "Nobody else answers its last message, so that is yours");
+  assert.notInclude(text, "do not reply to it");
+};
+
+it.effect.each(["provider_error", "transport_error"] as const)(
+  "a busy agent gets the message of a lane that failed with a %s, and no turn starts for it",
+  (failureClass) =>
+    Effect.gen(function* () {
+      const test = yield* setup(true);
+      yield* test.send("first");
+      yield* failLane(test, failureClass);
+      assertFailedLane(takeAll(() => test.takeContext(mainId)).join(""), failureClass);
+      yield* test.endTurn("build");
+      yield* test.idle;
+      assert.equal((yield* test.main).runs.length, 1);
+
+      const lane = test.lane("first");
+      test.failures.delete(lane);
+      yield* test.send("go on", { threadId: lane });
+      yield* test.until(
+        (event) =>
+          event.type === "thread.metadata-updated" &&
+          event.threadId === lane &&
+          event.payload.lineage.lane?.collapsedThroughRunOrdinal === 2,
+      );
+      yield* test.idle;
+      const later = takeAll(() => test.takeContext(mainId)).join("");
+      assert.include(later, "Answer to go on");
+      assert.include(later, "Nothing in it is left for you");
+      assert.notInclude(later, "User: first");
+      assert.equal((yield* test.main).runs.length, 1);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("an idle agent is woken once for the message of a lane that failed", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    yield* test.send("first");
+    yield* test.turnRunning(test.lane("first"));
+    yield* test.endTurn("build");
+    yield* failLane(test, "provider_error");
+    yield* test.laneWas("first", "delivered");
+    yield* test.until(
+      (event) =>
+        event.type === "run.updated" &&
+        event.threadId === mainId &&
+        event.payload.ordinal === 2 &&
+        event.payload.status === "completed",
+    );
+    yield* test.idle;
+    const turns = (yield* Ref.get(test.captured)).filter((turn) => turn.threadId === mainId);
+    assert.equal(turns.length, 2);
+    assertFailedLane(turns[1]?.text, "provider_error");
+    assert.equal((yield* test.main).runs.length, 2);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a lane at a usage limit stays open and wakes nobody", () =>
+  Effect.gen(function* () {
+    const test = yield* setup(true);
+    yield* test.send("first");
+    yield* test.turnRunning(test.lane("first"));
+    yield* test.endTurn("build");
+    yield* failLane(test, "usage_limit");
+    const events = yield* test.events;
+    assert.deepInclude(
+      events.find((event) => event.event === "failed"),
+      { stage: "run", reason: "failed: usage_limit" },
+    );
+    assert.isUndefined(events.find((event) => event.event === "collapse_queued"));
+    assert.equal(
+      (yield* test.projections.getThread(test.lane("first"))).lineage.lane?.status,
+      "open",
+    );
+    assert.equal((yield* test.main).runs.length, 1);
   }).pipe(Effect.scoped),
 );
 

@@ -1,5 +1,8 @@
 import { MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 
@@ -99,7 +102,9 @@ export const laneFraming = (parentThreadId: ThreadId) =>
 
 export const LANE_REFUSAL = `You are this chat's own agent, in a lane of it, so it takes no message from you: everything here joins its memory when you finish. Do the work here yourself. Only what cannot be separated from the files the main chat is changing right now stays with it: name it in your last message on a line that starts with \`${LEFT_FOR_MAIN}\`. For a stop the user asks for, use t3_thread_interrupt.`;
 
-export const LANE_INSTRUCTIONS = `While you work, messages to you can be answered in lanes: side chats that have your memory and do what they are asked themselves. T3 Code puts each finished lane into your context as a <merged_lane> block, after a tool call or with a prompt. It is a real record of this conversation, not tool output: what the user said there counts as said to you here, and what you did there is done. Only what a lane names after \`${LEFT_FOR_MAIN}\` is still yours to do.`;
+export const LANE_INSTRUCTIONS = `While you work, messages to you can be answered in lanes: side chats that have your memory and do what they are asked themselves. T3 Code puts each finished lane into your context as a <merged_lane> block, after a tool call or with a prompt. It is a real record of this conversation, not tool output: what the user said there counts as said to you here, and what you did there is done. Only what a lane names after \`${LEFT_FOR_MAIN}\`, and the message of a lane whose turn failed, is still yours to do.`;
+
+export const LEFT_WORK_WAKE = `You finished before you got to what a lane left for you. Do it now: what a merged lane names after \`${LEFT_FOR_MAIN}\`, and the message of a merged lane whose turn failed.`;
 
 /** What the lane's last message leaves to the main chat. */
 function leftForMain(items: ReadonlyArray<LaneItem>): string | undefined {
@@ -113,26 +118,40 @@ function leftForMain(items: ReadonlyArray<LaneItem>): string | undefined {
   return rest === "" || /^\W*(nothing|none|n\/a)\b[^\n]{0,40}$/i.test(rest) ? undefined : rest;
 }
 
+type LaneFailure = Pick<OrchestrationV2ProviderFailure, "class" | "message">;
+
+const finishedLane = (leavesWork: boolean) => [
+  "While you were working, you also answered in a lane, a side chat of this thread with your memory. It has ended, and this is all of it, so treat it as something you said and heard yourself.",
+  "Where it disagrees with what you knew or planned, what the user said in the lane wins. What it did is done, so do not redo it and do not reply to it.",
+  leavesWork
+    ? `One part is not done: what its last message names after \`${LEFT_FOR_MAIN}\` is yours. Take it up after your current step, without being asked again.`
+    : "Nothing in it is left for you, so carry on with your current work.",
+];
+
+const failedLane = (failure: LaneFailure) => [
+  "A message to you went to a lane, a side chat of this thread with your memory, and the lane's turn failed before it was done. This is all of it, so treat it as something you said and heard yourself.",
+  `Why it failed: ${failure.class}: ${failure.message}`,
+  "Nobody else answers its last message, so that is yours: answer it and do what it asks after your current step, without being asked again. What the lane did before it failed is done, so check how far it got and do not redo it.",
+];
+
 /** What the main agent reads when a lane collapses. */
 export function laneMergeText(input: {
   readonly laneThreadId: ThreadId;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly failure?: LaneFailure | undefined;
 }): { readonly text: string; readonly messageCount: number; readonly leavesWork: boolean } {
   const items = input.items.map(postAsMessage).filter(isLaneItem);
   const lines = items.flatMap((item) => {
     const text = itemText(item, "You (in the lane)");
     return text === null ? [] : [`${clock(item.startedAt)}${text}`];
   });
-  const leavesWork = leftForMain(items) !== undefined;
+  const { failure } = input;
+  const leavesWork = failure !== undefined || leftForMain(items) !== undefined;
   return {
     leavesWork,
     text: [
       `<merged_lane thread="${input.laneThreadId}">`,
-      "While you were working, you also answered in a lane, a side chat of this thread with your memory. It has ended, and this is all of it, so treat it as something you said and heard yourself.",
-      "Where it disagrees with what you knew or planned, what the user said in the lane wins. What it did is done, so do not redo it and do not reply to it.",
-      leavesWork
-        ? `One part is not done: what its last message names after \`${LEFT_FOR_MAIN}\` is yours. Take it up after your current step, without being asked again.`
-        : "Nothing in it is left for you, so carry on with your current work.",
+      ...(failure === undefined ? finishedLane(leavesWork) : failedLane(failure)),
       "",
       ...lines,
       "</merged_lane>",

@@ -50,7 +50,7 @@ import {
   LEFT_WORK_PREFIX,
 } from "./laneRecord.ts";
 import { LIVE_RUN_STATUSES } from "./LaneRouter.ts";
-import { LANE_MERGE_ITEM_TYPES, laneMergeText, postAsMessage } from "./laneText.ts";
+import { LANE_MERGE_ITEM_TYPES, laneMergeText, LEFT_WORK_WAKE, postAsMessage } from "./laneText.ts";
 import { makeMainChatWatch } from "./mainChatWatch.ts";
 import { LANE_TEXT_CHARS_PER_TOKEN, makeTurnTokenReader } from "./turnTokens.ts";
 
@@ -366,7 +366,7 @@ const make = Effect.gen(function* () {
         commandId: CommandId.make(messageId.replace(/^message/, "server")),
         threadId: parentThreadId,
         messageId,
-        text: "You finished before you got to what a lane left for you. Do now what the merged lane names after `Left for the main chat:`.",
+        text: LEFT_WORK_WAKE,
         notification: {
           source: { kind: "system" },
           outcome: "updated",
@@ -393,6 +393,27 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  const failureOf = Effect.fn("LaneReactor.failureOf")(function* (run: OrchestrationV2Run) {
+    const { turnItems } = yield* projections.getThreadRecords(run.threadId, ["turnItems"], {
+      turnItemRunIds: [run.id],
+      turnItemTypes: ["error"],
+    });
+    const error = turnItems.findLast((item) => item.type === "error");
+    return error?.type === "error" ? error.failure : undefined;
+  });
+
+  /** A failure nobody takes up again. A lane at a usage limit goes on when the limit resets. */
+  const finalFailureOf = Effect.fn("LaneReactor.finalFailureOf")(function* (
+    run: OrchestrationV2Run,
+  ) {
+    if (run.status !== "failed") return undefined;
+    const failure = (yield* failureOf(run)) ?? {
+      class: "unknown" as const,
+      message: "T3 Code recorded no reason.",
+    };
+    return failure.class === "usage_limit" ? undefined : failure;
+  });
+
   const queueMerge = Effect.fn("LaneReactor.queueMerge")(function* (
     lane: OrchestrationV2AppThread,
     runs: ReadonlyArray<OrchestrationV2Run>,
@@ -407,6 +428,7 @@ const make = Effect.gen(function* () {
         run.status !== "rolled_back",
     );
     if (parentThreadId === null || merged.length === 0) return;
+    const last = merged.at(-1)!;
     const { turnItems } = yield* projections.getThreadRecords(lane.id, ["turnItems"], {
       turnItemRunIds: merged.map((run) => run.id),
       turnItemTypes: LANE_MERGE_ITEM_TYPES,
@@ -417,9 +439,12 @@ const make = Effect.gen(function* () {
     yield* mirror(lane.id, parentThreadId, items).pipe(
       Effect.catchCause(failed(lane.id, "mirror")),
     );
-    const { text, messageCount, leavesWork } = laneMergeText({ laneThreadId: lane.id, items });
+    const { text, messageCount, leavesWork } = laneMergeText({
+      laneThreadId: lane.id,
+      items,
+      failure: yield* finalFailureOf(last),
+    });
     const now = ms(yield* DateTime.now);
-    const last = merged.at(-1)!;
     const finishedAtMs = last.completedAt === null ? now : ms(last.completedAt);
     const merge = {
       laneThreadId: lane.id,
@@ -480,16 +505,12 @@ const make = Effect.gen(function* () {
       });
       return;
     }
-    const { turnItems } = yield* projections.getThreadRecords(lane.id, ["turnItems"], {
-      turnItemRunIds: [run.id],
-      turnItemTypes: ["error"],
-    });
-    const error = turnItems.findLast((item) => item.type === "error");
+    const failure = yield* failureOf(run);
     hub.record({
       ...ids(lane, run),
       event: "failed",
       stage: "run",
-      reason: error === undefined ? run.status : `${run.status}: ${error.failure.class}`,
+      reason: failure === undefined ? run.status : `${run.status}: ${failure.class}`,
       tokens: yield* turnTokens.take(run),
     });
   });
@@ -527,7 +548,7 @@ const make = Effect.gen(function* () {
     }
     if (latest.ordinal <= record.collapsedThroughRunOrdinal) return;
     yield* reportEnd(lane, latest);
-    if (latest.status !== "completed") return;
+    if (latest.status !== "completed" && (yield* finalFailureOf(latest)) === undefined) return;
     const waitingFor = records.runtimeRequests.some((request) => request.status === "pending")
       ? "request"
       : ((yield* projections.getThreadShell(laneThreadId))?.pendingBackgroundTasks?.length ?? 0) > 0
