@@ -83,6 +83,53 @@ describe("arrangeLaneRows", () => {
     ]);
   });
 
+  it("orders two merged lanes and a follow-up by time, whatever order they were copied in", () => {
+    const other = ThreadId.make("other-lane");
+    const at = (id: string, second: number, from?: ThreadId) =>
+      message(id, from, `2026-12-24T00:00:${second}.000Z`);
+    const copiedAtEachMerge = [
+      at("main-1", 10),
+      at("ask", 15, laneId),
+      at("other-ask", 19, other),
+      at("main-2", 29),
+      at("main-3", 39),
+      at("other-reply", 22, other),
+      at("other-last", 38, other),
+      at("follow-up", 48, laneId),
+      at("reply", 18, laneId),
+      at("main-4", 50),
+      at("follow-up-reply", 49, laneId),
+    ];
+    const lanes = [merged, { ...merged, threadId: other }];
+    const ids = (expanded: ReadonlyArray<ThreadId>) =>
+      arrangeLaneRows(copiedAtEachMerge, lanes, new Set(expanded)).map((row) => row.id);
+    expect(ids([])).toEqual([
+      "main-1",
+      "lane-start:lane",
+      "lane-start:other-lane",
+      "main-2",
+      "main-3",
+      "main-4",
+    ]);
+    expect(ids([laneId, other])).toEqual([
+      "main-1",
+      "lane-start:lane",
+      "ask",
+      "reply",
+      "follow-up",
+      "follow-up-reply",
+      "lane-end:lane",
+      "lane-start:other-lane",
+      "other-ask",
+      "other-reply",
+      "other-last",
+      "lane-end:other-lane",
+      "main-2",
+      "main-3",
+      "main-4",
+    ]);
+  });
+
   it("keeps the merged part folded while a follow-up runs in the lane", () => {
     const reopened = { ...merged, open: true, status: "running" };
     expect(arrange([reopened])).toEqual(["main-1", "lane-start:lane", "main-2"]);
