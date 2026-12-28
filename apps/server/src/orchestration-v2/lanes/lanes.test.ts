@@ -1640,9 +1640,7 @@ const failLane = Effect.fn("lanesTest.failLane")(function* (
   yield* test.release("first");
   yield* test.until(
     (event) =>
-      event.type === "run.updated" &&
-      event.threadId === lane &&
-      event.payload.status === "failed",
+      event.type === "run.updated" && event.threadId === lane && event.payload.status === "failed",
   );
   yield* test.idle;
 });

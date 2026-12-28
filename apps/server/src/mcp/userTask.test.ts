@@ -356,9 +356,7 @@ const server = Effect.fn("userTaskTest.server")(function* (
       waiting: threads
         .getThreadShell(threadId)
         .pipe(Effect.map((shell) => shell?.openUserTaskCount)),
-      summary: threads
-        .getThreadShell(threadId)
-        .pipe(Effect.map((shell) => shell?.openUserTasks)),
+      summary: threads.getThreadShell(threadId).pipe(Effect.map((shell) => shell?.openUserTasks)),
       waitingWhenSettling: projections
         .getSettlementCandidates(threadId)
         .pipe(Effect.map(([candidate]) => candidate?.openUserTaskCount)),
