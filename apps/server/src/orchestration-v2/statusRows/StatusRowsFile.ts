@@ -31,6 +31,40 @@ const ANTIGRAVITY_INTERVAL = Duration.minutes(10);
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+export const antigravityTurns = (sql: SqlClient.SqlClient) =>
+  sql<Record<string, unknown>>`
+      SELECT
+        pt.started_at AS "startedAt",
+        pt.completed_at AS "completedAt",
+        json_extract(pt.payload_json, '$.turnTokenUsage') AS "usage",
+        coalesce(
+          json_extract(r.payload_json, '$.modelSelection.model'),
+          json_extract(t.payload_json, '$.modelSelection.model'),
+          'antigravity'
+        ) AS "model",
+        coalesce(t.thread_id, pt.provider_thread_id) AS "threadId",
+        t.title AS "title",
+        coalesce(json_extract(t.payload_json, '$.worktreePath'), p.workspace_root) AS "cwd",
+        p.title AS "project"
+      FROM orchestration_v2_projection_provider_turns pt
+      LEFT JOIN orchestration_v2_projection_run_attempts ra
+        ON ra.attempt_id = pt.run_attempt_id
+      LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = ra.run_id
+      LEFT JOIN orchestration_v2_projection_provider_threads pth
+        ON pth.provider_thread_id = pt.provider_thread_id
+      LEFT JOIN orchestration_v2_projection_threads t
+        ON t.thread_id = coalesce(r.thread_id, pth.thread_id)
+      LEFT JOIN projection_projects p ON p.project_id = t.project_id
+      WHERE pt.provider_thread_id IN (
+          SELECT provider_thread_id
+          FROM orchestration_v2_projection_provider_threads
+          WHERE provider = 'antigravity'
+        )
+        AND json_extract(pt.payload_json, '$.turnTokenUsage') IS NOT NULL
+      ORDER BY coalesce(pt.completed_at, pt.started_at) DESC
+      LIMIT 1000
+    `;
+
 interface LastRun {
   readonly provider: string | null;
   readonly model: string | null;
@@ -200,35 +234,7 @@ const make = Effect.gen(function* () {
   });
 
   const writeAntigravity = Effect.fnUntraced(function* () {
-    const turns = yield* sql<Record<string, unknown>>`
-      SELECT
-        pt.started_at AS "startedAt",
-        pt.completed_at AS "completedAt",
-        json_extract(pt.payload_json, '$.turnTokenUsage') AS "usage",
-        coalesce(
-          json_extract(r.payload_json, '$.modelSelection.model'),
-          json_extract(t.payload_json, '$.modelSelection.model'),
-          'antigravity'
-        ) AS "model",
-        coalesce(t.thread_id, pt.provider_thread_id) AS "threadId",
-        t.title AS "title",
-        coalesce(json_extract(t.payload_json, '$.worktreePath'), p.workspace_root) AS "cwd",
-        p.title AS "project"
-      FROM orchestration_v2_projection_provider_turns pt
-      LEFT JOIN orchestration_v2_projection_run_attempts ra
-        ON ra.attempt_id = json_extract(pt.payload_json, '$.runAttemptId')
-      LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = ra.run_id
-      LEFT JOIN orchestration_v2_projection_provider_threads pth
-        ON pth.provider_thread_id = pt.provider_thread_id
-      LEFT JOIN orchestration_v2_projection_threads t
-        ON t.thread_id = coalesce(r.thread_id, pth.thread_id)
-      LEFT JOIN projection_projects p ON p.project_id = t.project_id
-      WHERE (pt.provider_thread_id LIKE '%antigravity%'
-          OR lower(coalesce(r.provider, t.default_provider, '')) = 'antigravity')
-        AND json_extract(pt.payload_json, '$.turnTokenUsage') IS NOT NULL
-      ORDER BY coalesce(pt.completed_at, pt.started_at) DESC
-      LIMIT 1000
-    `.pipe(NodeSqliteClient.readOnly);
+    const turns = yield* antigravityTurns(sql).pipe(NodeSqliteClient.readOnly);
     yield* writeRows(ANTIGRAVITY_ROWS_FILE, { turns });
   });
 

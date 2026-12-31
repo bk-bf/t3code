@@ -134,9 +134,16 @@ it.live("writes unsettled threads and follows their changes", () =>
           provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status,
           started_at, completed_at, payload_json
         ) VALUES (
-          'turn:rows:1', ${open}, 'provider-thread:antigravity:1', 'node:rows:1', 1, 'completed',
+          'turn:rows:1', ${open}, 'provider-thread:rows:1', 'node:rows:1', 1, 'completed',
           '2026-09-04T12:00:00.000Z', '2026-09-04T12:01:00.000Z',
           '{"turnTokenUsage":{"inputTokens":7}}'
+        )
+      `;
+    yield* sql`
+        INSERT INTO orchestration_v2_projection_provider_threads (
+          provider_thread_id, thread_id, provider, status, updated_at, payload_json
+        ) VALUES (
+          'provider-thread:rows:1', NULL, 'antigravity', 'ready', '2026-09-04T12:00:00.000Z', '{}'
         )
       `;
     yield* (yield* StatusRowsFile.StatusRowsFile).start();
@@ -174,6 +181,20 @@ it.live("writes unsettled threads and follows their changes", () =>
     assert.deepStrictEqual(
       usage.turns.map((turn) => [turn.usage, turn.completedAt]),
       [['{"inputTokens":7}', "2026-09-04T12:01:00.000Z"]],
+    );
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("finds Antigravity turns without scanning every provider turn", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const plan = yield* sql<{ readonly detail: string }>`
+      EXPLAIN QUERY PLAN ${StatusRowsFile.antigravityTurns(sql)}
+    `;
+    const turnSteps = plan.map((step) => step.detail).filter((step) => / pt\b/.test(step));
+    assert.deepStrictEqual(
+      turnSteps.map((step) => step.split(" ")[0]),
+      ["SEARCH"],
     );
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
